@@ -3,6 +3,8 @@
 #include <optional>
 #include <variant>
 
+#include <boost/graph/directed_graph.hpp>
+
 #include "explore/addons.hpp"
 #include "explore/logger.hpp"
 #include "explore/plugin.hpp"
@@ -130,10 +132,17 @@ namespace Explore::Platforms {
 		const char* init_symbol = "ExplorePlugin_Init";
 		const char* deps_symbol = "ExplorePlugin_Dependencies";
 
+		struct Node {
+			std::string name;
+		};
+
+		boost::directed_graph<Node> graph = {};
+		std::unordered_map<std::string, boost::directed_graph<Node>::vertex_descriptor> vertices = {};
+
 		for (auto& plugin: state.plugins) {
 			auto PluginInit = FindSymbol<Plugins::Init_t>(state, plugin.handle, init_symbol);
 			if (PluginInit == nullptr) {
-				// Log, ClosePlugin, Erase
+				// TODO: Log, ClosePlugin, Erase
 				continue;
 			}
 
@@ -143,14 +152,31 @@ namespace Explore::Platforms {
 			if (PluginDependencies == nullptr) {
 				// No dependencies - continue
 				continue;
+			} else {
+				PluginDependencies(plugin.name, plugin.dependencies);
 			}
-			PluginDependencies(&plugin.dependencies);
+
+			if (plugin.name.empty() and not plugin.dependencies.empty()) {
+				// ERROR - plugin specifies dependencies and not its name
+			}
+
+			if (plugin.name.empty()) {
+				// This is normal, plugin doesn't share dependencies
+			} else {
+				vertices[std::string(plugin.name)] = graph.add_vertex({ std::string(plugin.name) });
+				std::ranges::for_each(plugin.dependencies, [&](const auto& name){
+					// TODO: if name is not a key in the vertices - add new vertex
+					graph.add_edge(vertices[std::string(name)], vertices[std::string(plugin.name)]);
+				});
+			}
+
+			
 		}
 
 		// After successful cycles detection and sorting
 
 		for (auto& plugin: state.plugins) {
-			CallPlugin(state, plugin, &Plugin::Init, plugin);
+			CallPlugin(state, plugin, plugin.Init, plugin);
 		}
 	}
 
@@ -158,14 +184,14 @@ namespace Explore::Platforms {
 		std::vector<Plugin> retval = {};
 		for (auto const& plugin_dir: state.plugin_paths) {
 
-			// if (not BuildAddon(state, "plugin", plugin_dir.path())) {
-			// 	continue;
-			// }
+			if (not BuildAddon(state, "plugin", plugin_dir)) {
+				continue;
+			}
 
-			// auto handle = LoadAddon(state, "plugin", plugin_dir.path());
-			// if (handle == nullptr) {
-			// 	continue;
-			// }
+			auto handle = LoadAddon(state, "plugin", plugin_dir);
+			if (handle == nullptr) {
+				continue;
+			}
 
 			const char* symbol = "ExplorePlugin_Init";
 			auto PluginInit = FindSymbol<Plugins::Init_t>(state, handle, symbol);

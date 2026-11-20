@@ -13,6 +13,7 @@ endif()
 # DEPENDENCIES
 
 find_package(Clang REQUIRED CONFIG)
+find_package(Boost REQUIRED COMPONENTS graph)
 
 set(FETCHCONTENT_BASE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/dependencies" CACHE PATH "" FORCE)
 include(FetchContent)
@@ -30,13 +31,7 @@ FetchContent_Declare(tomlplusplus
 	GIT_SHALLOW TRUE
 )
 
-FetchContent_Declare(Taskflow
-	GIT_REPOSITORY https://github.com/taskflow/taskflow.git
-	GIT_TAG v4.1.0
-	GIT_SHALLOW TRUE
-)
-
-FetchContent_MakeAvailable(cli11 tomlplusplus Taskflow)
+FetchContent_MakeAvailable(cli11 tomlplusplus)
 
 # EXPLORE-CORE LIBRARY
 file(GLOB_RECURSE EXPLORE_SOURCES CONFIGURE_DEPENDS
@@ -47,9 +42,9 @@ target_include_directories(explore-core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/expl
 target_compile_options(explore-core PRIVATE -Wall -Wextra -Wpedantic)
 target_link_libraries(explore-core PRIVATE
 	libclang
+	Boost::graph
 	CLI11::CLI11
 	tomlplusplus::tomlplusplus
-	Taskflow::Taskflow
 )
 
 # EXPLORE APPLICATION
