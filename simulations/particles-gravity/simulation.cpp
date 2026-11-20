@@ -1,0 +1,83 @@
+#include <vector>
+#include <random>
+#include <print>
+
+#include <explore/simulation-api.hpp>
+
+using Explore::API;
+
+static constexpr int SIZE = 1'000;
+
+struct ExploreSimulation_Data {
+	float x[SIZE],
+				y[SIZE],
+				z[SIZE],
+				m[SIZE],
+				vx[SIZE],
+				vy[SIZE],
+				vz[SIZE];
+} particles {};
+
+void Explore::Simulations::RunStep(API&, double) {
+	std::println("{}:{} - {}", __FILE__, __LINE__, __PRETTY_FUNCTION__);
+	std::vector<float> net_forces(3 * SIZE);
+	
+	for (int i = 0; i < SIZE; i++) {
+		net_forces[i] = {};
+		for (int j = 0; j < SIZE; j++) {
+			if (i == j) continue;
+
+			float dx		= (particles.x[j] - particles.x[i]);
+			float dy		= (particles.y[j] - particles.y[i]);
+			float dz		= (particles.z[j] - particles.z[i]);
+			float d  		= std::sqrt(dx*dx + dy*dy + dz*dz);
+			float force = 69.0f * (particles.m[i] * particles.m[j]) / (d * d);
+
+			net_forces[i + 0] += (dx / d) * force;
+			net_forces[i + 1] += (dy / d) * force;
+			net_forces[i + 2] += (dz / d) * force;
+		}
+	}
+
+	for (int i = 0, j = 0; i < SIZE; i++, j += 3) {
+		particles.vx[i] += net_forces[j + 0] / particles.m[i];
+		particles.vy[i] += net_forces[j + 1] / particles.m[i];
+		particles.vz[i] += net_forces[j + 2] / particles.m[i];
+
+		particles.x[i] += particles.vx[i];
+		particles.y[i] += particles.vy[i];
+		particles.z[i] += particles.vz[i];
+	}
+
+	std::println("{}: X = {}", __PRETTY_FUNCTION__, particles.x[0]);
+}
+
+void Explore::Simulations::Cleanup(API&) {
+	std::println("{}:{} - {}", __FILE__, __LINE__, __PRETTY_FUNCTION__);
+}
+
+extern "C"
+__attribute__((visibility("default")))
+void ExploreSimulation_Init(Explore::Simulations::Simulation* simulation) {
+	std::mt19937 rng{2137};
+	std::uniform_real_distribution<float> pos{-30.0f, 30.0f};
+	std::uniform_real_distribution<float> mass{0.5f, 3.0f};
+
+	for (int i = 0; i < SIZE; i++) {
+		particles.x[i] = pos(rng);
+		particles.y[i] = pos(rng);
+		particles.z[i] = pos(rng);
+		particles.m[i] = mass(rng);
+	}
+
+	*simulation = Explore::Simulations::Simulation {
+		.name = "Gravity Simulation",
+		.description = "Newtonian particles gravity simulation.",
+		.author = "Marcel 'zdzichu' Zdziechowicz",
+		.version = "1.0",
+		.data = static_cast<void*>(&particles),
+		.RunStep = Explore::Simulations::RunStep,
+		.Cleanup = Explore::Simulations::Cleanup,
+		.handle = simulation->handle
+	};
+}
