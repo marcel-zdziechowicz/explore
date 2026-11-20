@@ -2,6 +2,7 @@
 #define SIMULATION_API_HPP_
 
 #include <string_view>
+#include <filesystem>
 
 namespace Explore {
 	class API;
@@ -26,6 +27,7 @@ namespace Explore::Simulations {
 		void* data;
 		RunStep_t* RunStep;
 		Cleanup_t* Cleanup;
+		std::filesystem::path path;
 		void* handle;
 	};
 }

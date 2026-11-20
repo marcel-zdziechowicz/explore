@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 4.4.2)
-project(Explore LANGUAGES CXX)
+project(Explore LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 26)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -30,7 +30,13 @@ FetchContent_Declare(tomlplusplus
 	GIT_SHALLOW TRUE
 )
 
-FetchContent_MakeAvailable(cli11 tomlplusplus)
+FetchContent_Declare(Taskflow
+	GIT_REPOSITORY https://github.com/taskflow/taskflow.git
+	GIT_TAG v4.1.0
+	GIT_SHALLOW TRUE
+)
+
+FetchContent_MakeAvailable(cli11 tomlplusplus Taskflow)
 
 # EXPLORE-CORE LIBRARY
 file(GLOB_RECURSE EXPLORE_SOURCES CONFIGURE_DEPENDS
@@ -43,6 +49,7 @@ target_link_libraries(explore-core PRIVATE
 	libclang
 	CLI11::CLI11
 	tomlplusplus::tomlplusplus
+	Taskflow::Taskflow
 )
 
 # EXPLORE APPLICATION

@@ -2,6 +2,7 @@
 #define PLUGIN_API_HPP_
 
 #include <string_view>
+#include <filesystem>
 #include <vector>
 
 namespace Explore {
@@ -36,7 +37,9 @@ namespace Explore::Plugins {
 		std::pair<EndFrame_t*, std::size_t> EndFrame;
 		std::pair<BeforeStep_t*, std::size_t> BeforeStep;
 		std::pair<AfterStep_t*, std::size_t> AfterStep;
+		Init_t* Init;
 		Cleanup_t* Cleanup;
+		std::filesystem::path path;
 		void* handle;
 	};
 }

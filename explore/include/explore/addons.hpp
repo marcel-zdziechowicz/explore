@@ -14,12 +14,14 @@
 
 namespace Explore::Platforms {
 
+	std::vector<std::filesystem::path> DetectAddons(const char* addon);
 	bool BuildAddon(State& state, const char* addon, const std::filesystem::path& path);
 	void* LoadAddon(State& state, const char* addon, const std::filesystem::path& path);
 
+	std::vector<std::filesystem::path> DetectPlugins();
+	std::vector<std::filesystem::path> DetectSimulations();
 	std::vector<Plugins::Plugin> BuildAndLoadPlugins(State& state);
 	std::optional<Simulations::Simulation> BuildAndLoadSimulation(State& state, const std::filesystem::path& path);
-	std::vector<std::filesystem::path> DetectSimulations();
 	void ClosePlugin(State& state, Plugins::Plugin& plugin);
 	void ClosePlugins(State& state);
 	void CloseSimulation(State& state, Simulations::Simulation& simulation);

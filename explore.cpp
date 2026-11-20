@@ -1,47 +1,10 @@
+#include "explore/addons.hpp"
 #include <print>
-#include <utility>
-#include <algorithm>
 #include <filesystem>
 
 #include <explore/explore.hpp>
 
-using Explore::Plugins::Plugin;
 using Explore::State;
-
-namespace Explore {
-	template<typename Func, typename... Args>
-	inline void CallPlugin(State& state, Plugin& plugin, Func func, Args&&... args) {
-		try {
-			state.active_source = plugin.name;
-			if (not func(*state.api, std::forward<Args>(args)...)) {
-				// TODO: Log and TerminatePlugin
-			}
-		} catch (const std::exception& error) {
-			// TODO: Log and TerminatePlugin
-		} catch (...) {
-			// TODO: Log and TerminatePlugin
-		}
-		state.active_source = state.source;
-		return;
-	}
-
-	template<auto Field, typename... Args>
-	inline void InvokeAll(State& state, Args&&... args) {
-		std::ranges::for_each(state.*Field, [&](auto& func){
-			Explore::CallPlugin(state, *func.second, func.first, std::forward<Args>(args)...);
-		});
-	}
-
-	template<auto Funcs, auto Func>
-	void SortExtensionPoint(State& state) {
-		// Explore::SortExtensionPoint<&State::before_step_funcs, &Plugin::BeforeStep>(state);
-		std::ranges::sort(state.*Funcs, std::ranges::greater{}, [](const auto& func) {
-			auto plugin = func.second;
-			auto priority = (plugin.*Func).second;
-			return priority;
-		});
-	}
-}
 
 int main(int argc, char** argv) {
 
@@ -66,8 +29,9 @@ int main(int argc, char** argv) {
 	state.api = &api;
 
 	state.config = config.value();
+	state.simulations = Explore::Platforms::DetectAddons("simulation");
+	state.plugin_paths = Explore::Platforms::DetectAddons("plugin");
 	state.plugins = Explore::Platforms::BuildAndLoadPlugins(state);
-	state.simulations = Explore::Platforms::DetectSimulations();
 
 	if (state.plugins.empty() and state.simulations.empty()) {
 		Explore::Log(state, Explore::INFO,

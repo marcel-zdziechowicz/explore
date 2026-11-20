@@ -40,6 +40,7 @@ namespace Explore {
 		using FuncsVector_t = std::vector<std::pair<Func*, Plugins::Plugin*>>;
 
 		std::vector<Plugins::Plugin> plugins = {};
+		std::vector<std::filesystem::path> plugin_paths = {};
 		FuncsVector_t<Plugins::StartFrame_t> start_frame_funcs = {};
 		FuncsVector_t<Plugins::EndFrame_t> end_frame_funcs = {};
 		FuncsVector_t<Plugins::BeforeStep_t> before_step_funcs = {};

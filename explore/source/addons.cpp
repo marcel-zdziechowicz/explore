@@ -1,9 +1,11 @@
 #include <cctype>
 #include <dlfcn.h>
 #include <optional>
+#include <variant>
 
 #include "explore/addons.hpp"
 #include "explore/logger.hpp"
+#include "explore/plugin.hpp"
 #include "explore/plugin-api.hpp"
 #include "explore/simulation-api.hpp"
 
@@ -11,6 +13,31 @@ namespace Explore::Platforms {
 	namespace fs = std::filesystem;
 	using Plugins::Plugin;
 	using Simulations::Simulation;
+
+	std::vector<fs::path> DetectAddons(const char* addon) {
+		std::vector<fs::path> retval = {};
+	
+		const auto addons = fs::path(addon);
+		for (auto addon_directory: fs::directory_iterator(addons)) {
+			if (not fs::is_directory(addon_directory)) {
+				continue;
+			}
+
+			const auto addon_path = addon_directory.path();
+			const auto addon_source = addon_path / std::format("{}.cpp", addon);
+			if (not fs::exists(addon_source)) {
+				continue;
+			}
+
+			const auto cmake_path = addon_path / "CMakeLists.txt";
+			if (not fs::exists(cmake_path)) {
+				continue;
+			}
+
+			retval.push_back(addon_path);
+		}
+		return retval;
+	}
 
 	bool BuildAddon(State& state, const char* addon, const fs::path& path) {
 		if (not fs::is_directory(path)) {
@@ -71,21 +98,74 @@ namespace Explore::Platforms {
 		return handle;
 	}
 
+	std::optional<std::variant<Plugin, Simulation>> BuildAndLoadAddon(State& state, const char* addon, fs::path& addon_path) {
+		if (not BuildAddon(state, addon, addon_path)) {
+			// NOTE: It's logged in BuildAddon
+			return std::nullopt;
+		}
+
+		auto handle = LoadAddon(state, addon, addon_path);
+		if (handle == nullptr) {
+			// NOTE: It's logged in LoadSimulation
+			return std::nullopt;
+		}
+
+		if (addon == std::string_view("plugin")) {
+			Plugin plugin = {};
+			plugin.handle = handle;
+			plugin.path = addon_path;
+			return plugin;
+		}
+		else if (addon == std::string_view("simulation")) {
+			Simulation simulation = {};
+			simulation.handle = handle;
+			simulation.path = addon_path;
+			return simulation;
+		}
+
+		return std::nullopt;
+	}
+
+	void InitializePlugins(State& state) {
+		const char* init_symbol = "ExplorePlugin_Init";
+		const char* deps_symbol = "ExplorePlugin_Dependencies";
+
+		for (auto& plugin: state.plugins) {
+			auto PluginInit = FindSymbol<Plugins::Init_t>(state, plugin.handle, init_symbol);
+			if (PluginInit == nullptr) {
+				// Log, ClosePlugin, Erase
+				continue;
+			}
+
+			plugin.Init = PluginInit;
+
+			auto PluginDependencies = FindSymbol<Plugins::Dependencies_t>(state, plugin.handle, deps_symbol);
+			if (PluginDependencies == nullptr) {
+				// No dependencies - continue
+				continue;
+			}
+			PluginDependencies(&plugin.dependencies);
+		}
+
+		// After successful cycles detection and sorting
+
+		for (auto& plugin: state.plugins) {
+			CallPlugin(state, plugin, &Plugin::Init, plugin);
+		}
+	}
+
 	std::vector<Plugin> BuildAndLoadPlugins(State& state) {
 		std::vector<Plugin> retval = {};
-		for (auto const& plugin_dir: fs::directory_iterator("plugins/")) {
-			if (not fs::is_directory(plugin_dir.path())) {
-				continue;
-			}
+		for (auto const& plugin_dir: state.plugin_paths) {
 
-			if (not BuildAddon(state, "plugin", plugin_dir.path())) {
-				continue;
-			}
+			// if (not BuildAddon(state, "plugin", plugin_dir.path())) {
+			// 	continue;
+			// }
 
-			auto handle = LoadAddon(state, "plugin", plugin_dir.path());
-			if (handle == nullptr) {
-				continue;
-			}
+			// auto handle = LoadAddon(state, "plugin", plugin_dir.path());
+			// if (handle == nullptr) {
+			// 	continue;
+			// }
 
 			const char* symbol = "ExplorePlugin_Init";
 			auto PluginInit = FindSymbol<Plugins::Init_t>(state, handle, symbol);
@@ -101,28 +181,6 @@ namespace Explore::Platforms {
 			}
 
 			retval.push_back(plugin);
-		}
-		return retval;
-	}
-
-	std::vector<fs::path> DetectSimulations() {
-		std::vector<fs::path> retval = {};
-		for (auto simulation: fs::directory_iterator("./simulations/")) {
-			if (not fs::is_directory(simulation)) {
-				continue;
-			}
-
-			const auto simulation_source = simulation.path() / "simulation.cpp";
-			if (not fs::exists(simulation_source)) {
-				continue;
-			}
-
-			const auto cmake_path = simulation.path() / "CMakeLists.txt";
-			if (not fs::exists(cmake_path)) {
-				continue;
-			}
-
-			retval.push_back(simulation.path());
 		}
 		return retval;
 	}
