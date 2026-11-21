@@ -41,6 +41,15 @@ namespace Explore {
 			return priority;
 		});
 	}
+
+	template<auto StateField, auto PluginField>
+	void PopulateExtensionPointVector(State& state) {
+		std::ranges::for_each(state.plugins, [&](auto& plugin) {
+			if (plugin.*PluginField == nullptr) {
+				(state.*StateField).push_back({ plugin.*StateField, &plugin });
+			}
+		});
+	}
 }
 
 #endif // !PLUGIN_HPP_

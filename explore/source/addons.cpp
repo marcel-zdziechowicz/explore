@@ -1,9 +1,12 @@
+#include <boost/graph/exception.hpp>
 #include <cctype>
 #include <dlfcn.h>
+#include <iterator>
 #include <optional>
 #include <variant>
 
 #include <boost/graph/directed_graph.hpp>
+#include <boost/graph/topological_sort.hpp>
 
 #include "explore/addons.hpp"
 #include "explore/logger.hpp"
@@ -132,13 +135,18 @@ namespace Explore::Platforms {
 		const char* init_symbol = "ExplorePlugin_Init";
 		const char* deps_symbol = "ExplorePlugin_Dependencies";
 
-		struct Node {
-			std::string name;
-		};
+		std::unordered_map<std::string, Plugin*> plugin_ptrs = {};
 
-		boost::directed_graph<Node> graph = {};
-		std::unordered_map<std::string, boost::directed_graph<Node>::vertex_descriptor> vertices = {};
+		using Graph = boost::directed_graph<Plugin*>;
+		using Vertex = Graph::vertex_descriptor;
 
+		Graph graph = {};
+		std::unordered_map<std::string, Vertex> vertices = {};
+
+		// NOTE: Removing a plugin after it fails needs needs a check of the graph,
+		// because if other plugins depend on it they need to be unloaded first?
+
+		// TODO: Make it a normal iterator based for loop (can't erase in range-based)
 		for (auto& plugin: state.plugins) {
 			auto PluginInit = FindSymbol<Plugins::Init_t>(state, plugin.handle, init_symbol);
 			if (PluginInit == nullptr) {
@@ -153,65 +161,76 @@ namespace Explore::Platforms {
 				// No dependencies - continue
 				continue;
 			} else {
+				// TODO:: try/catch
 				PluginDependencies(plugin.name, plugin.dependencies);
 			}
 
 			if (plugin.name.empty() and not plugin.dependencies.empty()) {
 				// ERROR - plugin specifies dependencies and not its name
+				// TODO: Log, Close, Erase
+				continue;
 			}
 
 			if (plugin.name.empty()) {
-				// This is normal, plugin doesn't share dependencies
-			} else {
-				vertices[std::string(plugin.name)] = graph.add_vertex({ std::string(plugin.name) });
-				std::ranges::for_each(plugin.dependencies, [&](const auto& name){
-					// TODO: if name is not a key in the vertices - add new vertex
-					graph.add_edge(vertices[std::string(name)], vertices[std::string(plugin.name)]);
-				});
+				// NOTE:This is normal, plugin doesn't have dependencies.
+				// It needs to be added to graph, but doesn't need to be
+				// tracked by vertices hash map, because it won't have any
+				// edges
+				graph.add_vertex(&plugin);
+				continue;
 			}
 
-			
+			std::string plugin_name(plugin.name);
+			vertices[plugin_name] = graph.add_vertex(&plugin);
 		}
 
-		// After successful cycles detection and sorting
+		// TODO: Plugins need ExplorePlugin_Name(std::string_view& name),
+		// because every plugin needs to be tracked in the vertices hash map.
+		// Explanation: If a plugin that doesn't have dependencies it doesn't give share its
+		// name before initialization, therefore a plugin that needs this plugin
+		// without dependecies as a dependecy won't be available in the vertices
+		// map when the graph edges are created.
+
+		for (auto& plugin: state.plugins) {
+			for (const auto& dependency: plugin.dependencies) {
+				auto name = std::string(dependency);
+				if (not vertices.contains(name)) {
+					// ERROR - Plugin missing dependency
+					// TODO: Log, Close, Erase,
+				}
+				graph.add_edge(vertices[name], vertices[plugin_name]);
+			}
+		}
+
+
+		std::vector<Graph::vertex_descriptor> order = {};
+		
+		try {
+			boost::topological_sort(graph, std::back_inserter(order));
+		} catch (boost::not_a_dag&) {
+			// Handle cycle
+		}
+
+		// TODO: Sort state.plugins based on order vector
 
 		for (auto& plugin: state.plugins) {
 			CallPlugin(state, plugin, plugin.Init, plugin);
 		}
-	}
 
-	std::vector<Plugin> BuildAndLoadPlugins(State& state) {
-		std::vector<Plugin> retval = {};
-		for (auto const& plugin_dir: state.plugin_paths) {
+		PopulateExtensionPointVector<&State::start_frame_funcs, &Plugin::StartFrame>(state);
+		PopulateExtensionPointVector<&State::end_frame_funcs, &Plugin::EndFrame>(state);
+		PopulateExtensionPointVector<&State::before_step_funcs, &Plugin::BeforeStep>(state);
+		PopulateExtensionPointVector<&State::after_step_funcs, &Plugin::AfterStep>(state);
 
-			if (not BuildAddon(state, "plugin", plugin_dir)) {
-				continue;
-			}
-
-			auto handle = LoadAddon(state, "plugin", plugin_dir);
-			if (handle == nullptr) {
-				continue;
-			}
-
-			const char* symbol = "ExplorePlugin_Init";
-			auto PluginInit = FindSymbol<Plugins::Init_t>(state, handle, symbol);
-			if (PluginInit == nullptr) {
-				continue;
-			}
-
-			Plugin plugin = {};
-			plugin.handle = handle;
-
-			if (not PluginInit(*state.api, plugin)) {
-				continue;
-			}
-
-			retval.push_back(plugin);
-		}
-		return retval;
+		SortExtensionPoint<&State::start_frame_funcs, &Plugin::StartFrame>(state);
+		SortExtensionPoint<&State::end_frame_funcs, &Plugin::EndFrame>(state);
+		SortExtensionPoint<&State::before_step_funcs, &Plugin::BeforeStep>(state);
+		SortExtensionPoint<&State::after_step_funcs, &Plugin::AfterStep>(state);
 	}
 
 	std::optional<Simulation> BuildAndLoadSimulation(State& state, const fs::path& path) {
+		// TODO: Use BuildAndLoadAddon
+
 		if (not BuildAddon(state, "simulation", path)) {
 			return std::nullopt;
 		}
