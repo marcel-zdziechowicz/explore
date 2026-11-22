@@ -24,7 +24,8 @@ namespace Explore::Plugins {
 	using AfterStep_t = decltype(AfterStep);
 	using Cleanup_t = decltype(Cleanup);
 	using Init_t = bool (API&, Plugin&);
-	using Dependencies_t = void (std::string_view& name, std::vector<std::string_view>&);
+	using Name_t = void (std::string_view& name);
+	using Dependencies_t = void (std::vector<std::string_view>&);
 
 	extern "C"
 	struct Plugin {
@@ -37,8 +38,10 @@ namespace Explore::Plugins {
 		std::pair<EndFrame_t*, std::size_t> EndFrame;
 		std::pair<BeforeStep_t*, std::size_t> BeforeStep;
 		std::pair<AfterStep_t*, std::size_t> AfterStep;
-		Init_t* Init;
 		Cleanup_t* Cleanup;
+		Init_t* Init;
+		Name_t* Name;
+		Dependencies_t* Dependencies;
 		std::filesystem::path path;
 		void* handle;
 	};

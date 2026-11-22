@@ -5,6 +5,8 @@
 #include <vector>
 #include <expected>
 
+#include <boost/graph/directed_graph.hpp>
+
 #include "explore/logger.hpp"
 #include "explore/plugin-api.hpp"
 #include "explore/simulation-api.hpp"
@@ -46,12 +48,17 @@ namespace Explore {
 		FuncsVector_t<Plugins::BeforeStep_t> before_step_funcs = {};
 		FuncsVector_t<Plugins::AfterStep_t> after_step_funcs = {};
 
-
 		std::string active_source = "Explore";
 		std::string source = "Explore";
 		void* command_queue = nullptr;
 		bool running = false;
 		Explore::API* api = nullptr;
+
+		using DependencyGraph = boost::directed_graph<Plugins::Plugin*>;
+		using Vertex = DependencyGraph::vertex_descriptor;
+
+		boost::directed_graph<Plugins::Plugin*> dependency_graph;
+		std::unordered_map<std::string, Vertex> dependency_map;
 	};
 
 	std::expected<Config, int> GetConfig(State& state, int argc, char** argv);

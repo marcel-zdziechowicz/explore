@@ -133,85 +133,77 @@ namespace Explore::Platforms {
 
 	void InitializePlugins(State& state) {
 		const char* init_symbol = "ExplorePlugin_Init";
+		const char* name_symbol = "ExplorePlugin_Name";
 		const char* deps_symbol = "ExplorePlugin_Dependencies";
 
-		std::unordered_map<std::string, Plugin*> plugin_ptrs = {};
-
-		using Graph = boost::directed_graph<Plugin*>;
-		using Vertex = Graph::vertex_descriptor;
-
-		Graph graph = {};
-		std::unordered_map<std::string, Vertex> vertices = {};
-
-		// NOTE: Removing a plugin after it fails needs needs a check of the graph,
-		// because if other plugins depend on it they need to be unloaded first?
-
-		// TODO: Make it a normal iterator based for loop (can't erase in range-based)
+		// TODO: When a plugin fails it gets unloaded as well as plugins that depend
+		// on it. Which means that a range-based for loop can be used, but I think
+		// manual iterator based for loop won't do as well.
 		for (auto& plugin: state.plugins) {
 			auto PluginInit = FindSymbol<Plugins::Init_t>(state, plugin.handle, init_symbol);
 			if (PluginInit == nullptr) {
-				// TODO: Log, ClosePlugin, Erase
+				// TODO: Log, ClosePlugin
 				continue;
 			}
 
 			plugin.Init = PluginInit;
 
-			auto PluginDependencies = FindSymbol<Plugins::Dependencies_t>(state, plugin.handle, deps_symbol);
-			if (PluginDependencies == nullptr) {
-				// No dependencies - continue
+			auto PluginName = FindSymbol<Plugins::Name_t>(state, plugin.handle, name_symbol);
+			if (PluginName == nullptr) {
+				// TODO:Log, Close
 				continue;
-			} else {
-				// TODO:: try/catch
-				PluginDependencies(plugin.name, plugin.dependencies);
 			}
 
-			if (plugin.name.empty() and not plugin.dependencies.empty()) {
-				// ERROR - plugin specifies dependencies and not its name
-				// TODO: Log, Close, Erase
-				continue;
-			}
+			plugin.Name = PluginName;
+			// TODO: try/catch
+			PluginName(plugin.name);
 
 			if (plugin.name.empty()) {
-				// NOTE:This is normal, plugin doesn't have dependencies.
-				// It needs to be added to graph, but doesn't need to be
-				// tracked by vertices hash map, because it won't have any
-				// edges
-				graph.add_vertex(&plugin);
+				// TODO: Log, Close
 				continue;
 			}
 
-			std::string plugin_name(plugin.name);
-			vertices[plugin_name] = graph.add_vertex(&plugin);
-		}
+			auto PluginDependencies = FindSymbol<Plugins::Dependencies_t>(state, plugin.handle, deps_symbol);
+			if (PluginDependencies == nullptr) {
+				// No dependencies
+			}
 
-		// TODO: Plugins need ExplorePlugin_Name(std::string_view& name),
-		// because every plugin needs to be tracked in the vertices hash map.
-		// Explanation: If a plugin that doesn't have dependencies it doesn't give share its
-		// name before initialization, therefore a plugin that needs this plugin
-		// without dependecies as a dependecy won't be available in the vertices
-		// map when the graph edges are created.
+			// TODO:: try/catch
+			PluginDependencies(plugin.dependencies);
+			plugin.Dependencies = PluginDependencies;
+
+			state.dependency_map[std::string(plugin.name)] = state.dependency_graph.add_vertex(&plugin);
+		}
 
 		for (auto& plugin: state.plugins) {
 			for (const auto& dependency: plugin.dependencies) {
 				auto name = std::string(dependency);
-				if (not vertices.contains(name)) {
+				if (not state.dependency_map.contains(name)) {
 					// ERROR - Plugin missing dependency
-					// TODO: Log, Close, Erase,
+					// TODO: Log, Close,
+					break;
 				}
-				graph.add_edge(vertices[name], vertices[plugin_name]);
+				state.dependency_graph.add_edge(
+					state.dependency_map[name],
+					state.dependency_map[std::string(plugin.name)]
+				);
 			}
 		}
 
-
-		std::vector<Graph::vertex_descriptor> order = {};
+		std::vector<State::Vertex> order = {};
 		
 		try {
-			boost::topological_sort(graph, std::back_inserter(order));
+			boost::topological_sort(state.dependency_graph, std::back_inserter(order));
 		} catch (boost::not_a_dag&) {
 			// Handle cycle
 		}
 
-		// TODO: Sort state.plugins based on order vector
+		std::vector<Plugin> sorted_plugins = {};
+		for (const auto& vertex: order) {
+			sorted_plugins.push_back(*state.dependency_graph[vertex]);
+		}
+
+		state.plugins = sorted_plugins;
 
 		for (auto& plugin: state.plugins) {
 			CallPlugin(state, plugin, plugin.Init, plugin);
