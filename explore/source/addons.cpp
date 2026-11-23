@@ -103,7 +103,8 @@ namespace Explore::Platforms {
 		return handle;
 	}
 
-	std::optional<std::variant<Plugin, Simulation>> BuildAndLoadAddon(State& state, const char* addon, fs::path& addon_path) {
+	std::optional<std::variant<Plugin, Simulation>> BuildAndLoadAddon
+		(State& state, const char* addon, fs::path& addon_path) {
 		if (not BuildAddon(state, addon, addon_path)) {
 			// NOTE: It's logged in BuildAddon
 			return std::nullopt;
@@ -136,11 +137,19 @@ namespace Explore::Platforms {
 		const char* name_symbol = "ExplorePlugin_Name";
 		const char* deps_symbol = "ExplorePlugin_Dependencies";
 
-		// TODO: When a plugin fails it gets unloaded as well as plugins that depend
-		// on it. Which means that a range-based for loop can be used, but I think
-		// manual iterator based for loop won't do as well.
+
+		// NOTE: Step One.
+		//
+		// Function iterates through plugins loading
+		// symbols and cleaning up the plugins that fail.
+		// It doesn't yet initialize anything. Plugins are
+		// in a dry state where almost no code should run.
+
+		// TODO: normal iterator based for loop
 		for (auto& plugin: state.plugins) {
-			auto PluginInit = FindSymbol<Plugins::Init_t>(state, plugin.handle, init_symbol);
+
+			auto PluginInit = FindSymbol<Plugins::Init_t>
+				(state, plugin.handle, init_symbol);
 			if (PluginInit == nullptr) {
 				// TODO: Log, ClosePlugin
 				continue;
@@ -148,55 +157,107 @@ namespace Explore::Platforms {
 
 			plugin.Init = PluginInit;
 
-			auto PluginName = FindSymbol<Plugins::Name_t>(state, plugin.handle, name_symbol);
+			auto PluginName = FindSymbol<Plugins::Name_t>
+				(state, plugin.handle, name_symbol);
 			if (PluginName == nullptr) {
 				// TODO:Log, Close
 				continue;
 			}
 
 			plugin.Name = PluginName;
-			// TODO: try/catch
-			PluginName(plugin.name);
+
+			try {
+				plugin.Name(plugin.name);
+			} catch (const std::exception& error) {
+				// TODO: Log and TerminatePlugin
+			} catch (...) {
+				// TODO: Log and TerminatePlugin
+			}
 
 			if (plugin.name.empty()) {
 				// TODO: Log, Close
 				continue;
 			}
 
-			auto PluginDependencies = FindSymbol<Plugins::Dependencies_t>(state, plugin.handle, deps_symbol);
-			if (PluginDependencies == nullptr) {
-				// No dependencies
+			auto PluginDependencies = FindSymbol<Plugins::Dependencies_t>
+				(state, plugin.handle, deps_symbol);
+			if (PluginDependencies) {
+				try {
+					plugin.Dependencies = PluginDependencies;
+					plugin.Dependencies(plugin.dependencies);
+				} catch (const std::exception& error) {
+					// TODO: Log and TerminatePlugin
+				} catch (...) {
+					// TODO: Log and TerminatePlugin
+				}
 			}
-
-			// TODO:: try/catch
-			PluginDependencies(plugin.dependencies);
-			plugin.Dependencies = PluginDependencies;
-
-			state.dependency_map[std::string(plugin.name)] = state.dependency_graph.add_vertex(&plugin);
 		}
+
+		// NOTE: Step Two.
+		//
+		// Now that all symbols are loaded vertices are
+		// added to the graph.
+
+		for (auto& plugin: state.plugins) {
+			auto name = std::string(plugin.name);
+			auto vertex = state.dependency_graph.add_vertex(&plugin);
+			state.dependency_map[name] = vertex;
+		}
+
+		// NOTE: Step three.
+		//
+		// After vertices are added. The loop iterates
+		// over the dependencies looking for missing
+		// dependencies. If a plugin is found it get
+		// terminated
 
 		for (auto& plugin: state.plugins) {
 			for (const auto& dependency: plugin.dependencies) {
-				auto name = std::string(dependency);
+				auto name =  std::string(dependency);
 				if (not state.dependency_map.contains(name)) {
 					// ERROR - Plugin missing dependency
-					// TODO: Log, Close,
+					// TODO: Log, Close
 					break;
 				}
+			}
+		}
+
+		// NOTE: Step Four.
+		//
+		// Now everything should be fine and the graph
+		// can be connected, by adding edges.
+
+		for (auto& plugin: state.plugins) {
+			auto plugin_name = std::string(plugin.name);
+			for (const auto& dependency: plugin.dependencies) {
+				auto dependency_name = std::string(dependency);
 				state.dependency_graph.add_edge(
-					state.dependency_map[name],
-					state.dependency_map[std::string(plugin.name)]
+					state.dependency_map[dependency_name],
+					state.dependency_map[plugin_name]
 				);
 			}
 		}
 
-		std::vector<State::Vertex> order = {};
 		
+		// NOTE: Step Five.
+		//
+		// The graph is ready to use. It's sorting time.
+		// This step is an attempt to topologically sort
+		// plugins and detect cycles.
+
+		std::vector<State::Vertex> order = {};
+
 		try {
 			boost::topological_sort(state.dependency_graph, std::back_inserter(order));
 		} catch (boost::not_a_dag&) {
 			// Handle cycle
 		}
+
+		// NOTE: Step Six.
+		//
+		// After sorting plugins are then put back
+		// in the state.plugins vector in the correct
+		// order.
 
 		std::vector<Plugin> sorted_plugins = {};
 		for (const auto& vertex: order) {
@@ -205,9 +266,21 @@ namespace Explore::Platforms {
 
 		state.plugins = sorted_plugins;
 
+		// NOTE: Step Seven.
+		//
+		// Now plugins can be initialized in the
+		// correct order.
+
 		for (auto& plugin: state.plugins) {
 			CallPlugin(state, plugin, plugin.Init, plugin);
 		}
+
+		// TODO: Log INFO state.plugins.size() how many were initialized
+
+
+		// NOTE: Step Eigth.
+		//
+		// Populating and sorting extension point vectors.
 
 		PopulateExtensionPointVector<&State::start_frame_funcs, &Plugin::StartFrame>(state);
 		PopulateExtensionPointVector<&State::end_frame_funcs, &Plugin::EndFrame>(state);
