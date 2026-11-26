@@ -145,13 +145,15 @@ namespace Explore::Platforms {
 		// It doesn't yet initialize anything. Plugins are
 		// in a dry state where almost no code should run.
 
-		// TODO: normal iterator based for loop
-		for (auto& plugin: state.plugins) {
+		for (auto it = state.plugins.begin(); it != state.plugins.end(); it++) {
+			auto& plugin = *it;		
 
 			auto PluginInit = FindSymbol<Plugins::Init_t>
 				(state, plugin.handle, init_symbol);
 			if (PluginInit == nullptr) {
-				// TODO: Log, ClosePlugin
+				// NOTE: It's logged in the FindSymbol
+				ClosePlugin(state, plugin);
+				it = state.plugins.erase(it) - 1;
 				continue;
 			}
 
@@ -160,7 +162,9 @@ namespace Explore::Platforms {
 			auto PluginName = FindSymbol<Plugins::Name_t>
 				(state, plugin.handle, name_symbol);
 			if (PluginName == nullptr) {
-				// TODO:Log, Close
+				// NOTE: It's logged in the FindSymbol
+				ClosePlugin(state, plugin);
+				it = state.plugins.erase(it) - 1;
 				continue;
 			}
 
@@ -169,13 +173,21 @@ namespace Explore::Platforms {
 			try {
 				plugin.Name(plugin.name);
 			} catch (const std::exception& error) {
-				// TODO: Log and TerminatePlugin
+				Log(state, ERROR, std::format("Exception caught: {}", error.what()));
+				ClosePlugin(state, plugin);
+				it = state.plugins.erase(it) - 1;
+				continue;
 			} catch (...) {
-				// TODO: Log and TerminatePlugin
+				Log(state, ERROR, std::format("Exception caught from plugin at: {}", plugin.path));
+				ClosePlugin(state, plugin);
+				it = state.plugins.erase(it) - 1;
+				continue;
 			}
 
 			if (plugin.name.empty()) {
-				// TODO: Log, Close
+				Log(state, ERROR, std::format("Plugin name cannot be empty: {}", plugin.path));
+				ClosePlugin(state, plugin);
+				it = state.plugins.erase(it) - 1;
 				continue;
 			}
 
@@ -186,9 +198,15 @@ namespace Explore::Platforms {
 					plugin.Dependencies = PluginDependencies;
 					plugin.Dependencies(plugin.dependencies);
 				} catch (const std::exception& error) {
-					// TODO: Log and TerminatePlugin
+					Log(state, ERROR, std::format("Exception caught: {}", error.what()));
+					ClosePlugin(state, plugin);
+					it = state.plugins.erase(it) - 1;
+					continue;
 				} catch (...) {
-					// TODO: Log and TerminatePlugin
+					Log(state, ERROR, std::format("Exception caught from plugin {}", plugin.name));
+					ClosePlugin(state, plugin);
+					it = state.plugins.erase(it) - 1;
+					continue;
 				}
 			}
 		}
@@ -211,14 +229,28 @@ namespace Explore::Platforms {
 		// dependencies. If a plugin is found it get
 		// terminated
 
-		for (auto& plugin: state.plugins) {
+		for (auto it = state.plugins.begin(); it != state.plugins.end(); it++) {
+			auto& plugin = *it;
 			for (const auto& dependency: plugin.dependencies) {
 				auto name =  std::string(dependency);
+
 				if (not state.dependency_map.contains(name)) {
-					// ERROR - Plugin missing dependency
-					// TODO: Log, Close
+					Log(state, ERROR, std::format("Plugin '{}' is missing dependency '{}'. Closing plugin and its dependants.", plugin.name, name));
+					// NOTE: This is mad. But I'll figure it out (hopefully)
+					
+					// NOTE: Finding all plugins that depend on the one that has a missing
+					// dependency and then closing them.
+					for (auto it2 = state.plugins.begin(); it2 != state.plugins.end(); it2++) {
+						if (std::ranges::contains(it2->dependencies, plugin.name)) {
+							Log(state, WARNING, std::format("Closing plugin '{}', because its dependency '{}' failed", it2->name, plugin.name));
+							// TODO: Close dependant
+						}
+					}
+					// TODO: Close plugin 
+					
 					break;
 				}
+
 			}
 		}
 
