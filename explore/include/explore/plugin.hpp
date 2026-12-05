@@ -32,21 +32,22 @@ namespace Explore {
 		});
 	}
 
-	template<auto Funcs, auto Func>
+	template<auto StateField, auto PluginField>
 	void SortExtensionPoint(State& state) {
 		// EXAMPLE: Explore::SortExtensionPoint<&State::before_step_funcs, &Plugin::BeforeStep>(state);
-		std::ranges::sort(state.*Funcs, std::ranges::greater{}, [](const auto& func) {
-			auto plugin = func.second;
-			auto priority = (plugin.*Func).second;
+		std::ranges::sort(state.*StateField, std::ranges::greater{}, [](const auto& func_pair) {
+			auto plugin = func_pair.second;
+			auto priority = (plugin->*PluginField).second;
 			return priority;
 		});
 	}
 
 	template<auto StateField, auto PluginField>
 	void PopulateExtensionPointVector(State& state) {
+		// EXAMPLE: PopulateExtensionPointVector<&State::start_frame_funcs, &Plugin::StartFrame>(state);
 		std::ranges::for_each(state.plugins, [&](auto& plugin) {
-			if (plugin.*PluginField == nullptr) {
-				(state.*StateField).push_back({ plugin.*StateField, &plugin });
+			if ((plugin.*PluginField).first != nullptr) {
+				(state.*StateField).push_back({ (plugin.*PluginField).first, &plugin });
 			}
 		});
 	}

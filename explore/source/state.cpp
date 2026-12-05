@@ -8,7 +8,7 @@
 namespace Explore {
 	std::expected<Config, int> GetConfig(State& state, int argc, char** argv) {
 
-		std::vector<std::string> accepted_log_level = {"DEBUG", "INFO", "WARNING", "ERROR" };
+		std::vector<std::string> accepted_log_level = { "DEBUG", "INFO", "WARNING", "ERROR" };
 		Config config = {};
 
 		const std::filesystem::path config_path = "explore.toml";
@@ -36,7 +36,15 @@ namespace Explore {
 			config.log_level = log_level.value_or<std::string>("DEBUG");
 
 		} catch (const toml::parse_error& error) {
-			Log(state, ERROR, std::format("Error in 'explore.toml': {}", error.what()));
+			auto source = error.source();
+			Log(state, ERROR, std::format(
+					"{}:{}:{} - {}",
+					*source.path,
+					source.begin.line,
+					source.begin.column,
+					error.description()
+			));
+
 			return std::unexpected(78);
 		}
 

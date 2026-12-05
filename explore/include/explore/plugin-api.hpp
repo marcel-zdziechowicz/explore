@@ -24,10 +24,9 @@ namespace Explore::Plugins {
 	using AfterStep_t = decltype(AfterStep);
 	using Cleanup_t = decltype(Cleanup);
 	using Init_t = bool (API&, Plugin&);
-	using Name_t = void (std::string_view& name);
-	using Dependencies_t = void (std::vector<std::string_view>&);
+	using Name_t = bool (std::string_view& name);
+	using Dependencies_t = bool (std::vector<std::string_view>&);
 
-	extern "C"
 	struct Plugin {
 		std::string_view name;
 		std::string_view description;

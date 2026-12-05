@@ -1,8 +1,9 @@
+#include "explore/logger.hpp"
 #include <vector>
 #include <random>
 #include <print>
 
-#include <explore/simulation-api.hpp>
+#include <explore/explore.hpp>
 
 using Explore::API;
 
@@ -18,8 +19,8 @@ struct ExploreSimulation_Data {
 				vz[SIZE];
 } particles {};
 
-void Explore::Simulations::RunStep(API&, double) {
-	std::println("{}:{} - {}", __FILE__, __LINE__, __PRETTY_FUNCTION__);
+void Explore::Simulations::RunStep(API& explore, double) {
+	explore.Log(Explore::DEBUG, "Gravity Simulation - RunStep");
 	std::vector<float> net_forces(3 * SIZE);
 	
 	for (int i = 0; i < SIZE; i++) {
@@ -48,17 +49,17 @@ void Explore::Simulations::RunStep(API&, double) {
 		particles.y[i] += particles.vy[i];
 		particles.z[i] += particles.vz[i];
 	}
-
-	std::println("{}: X = {}", __PRETTY_FUNCTION__, particles.x[0]);
 }
 
-void Explore::Simulations::Cleanup(API&) {
-	std::println("{}:{} - {}", __FILE__, __LINE__, __PRETTY_FUNCTION__);
+void Explore::Simulations::Cleanup(API& explore) {
+	explore.Log(Explore::DEBUG, "Gravity Simulation - Cleanup");
 }
 
 extern "C"
 __attribute__((visibility("default")))
-void ExploreSimulation_Init(Explore::Simulations::Simulation* simulation) {
+bool ExploreSimulation_Init(API& explore, Explore::Simulations::Simulation& simulation) {
+	explore.Log(Explore::DEBUG, "Gravity Simulation - Init");
+
 	std::mt19937 rng{2137};
 	std::uniform_real_distribution<float> pos{-30.0f, 30.0f};
 	std::uniform_real_distribution<float> mass{0.5f, 3.0f};
@@ -70,7 +71,7 @@ void ExploreSimulation_Init(Explore::Simulations::Simulation* simulation) {
 		particles.m[i] = mass(rng);
 	}
 
-	*simulation = Explore::Simulations::Simulation {
+	simulation = Explore::Simulations::Simulation {
 		.name = "Gravity Simulation",
 		.description = "Newtonian particles gravity simulation.",
 		.author = "Marcel 'zdzichu' Zdziechowicz",
@@ -78,6 +79,9 @@ void ExploreSimulation_Init(Explore::Simulations::Simulation* simulation) {
 		.data = static_cast<void*>(&particles),
 		.RunStep = Explore::Simulations::RunStep,
 		.Cleanup = Explore::Simulations::Cleanup,
-		.handle = simulation->handle
+		.path = simulation.path,
+		.handle = simulation.handle
 	};
+
+	return true;
 }

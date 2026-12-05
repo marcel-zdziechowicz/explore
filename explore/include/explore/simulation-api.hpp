@@ -18,7 +18,6 @@ namespace Explore::Simulations {
 	using Cleanup_t = decltype(Cleanup);
 	using Init_t = bool (API&, Simulation&);
 
-	extern "C"
 	struct Simulation {
 		std::string_view name;
 		std::string_view description;

@@ -18,6 +18,13 @@ set_target_properties(simulation PROPERTIES
     VISIBILITY_INLINES_HIDDEN YES
 )
 
-target_include_directories(simulation PRIVATE ../../explore/include)
+target_include_directories(simulation PRIVATE
+	"${CMAKE_CURRENT_SOURCE_DIR}/../../explore/include"
+)
+
+target_link_libraries(simulation PRIVATE
+	"${CMAKE_CURRENT_SOURCE_DIR}/../../build/libexplore-core.so"
+)
+
 target_compile_options(simulation PRIVATE -Wall -Wextra -Wpedantic)
 target_link_options(simulation PRIVATE -Wl,--no-undefined)

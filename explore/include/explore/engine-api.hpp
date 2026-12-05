@@ -1,6 +1,8 @@
 #ifndef ENGINE_API_HPP_
 #define ENGINE_API_HPP_
 
+#include "explore/logger.hpp"
+
 namespace Explore {
 	struct State;
 	class API {
@@ -11,7 +13,7 @@ namespace Explore {
 			void Shutdown();
 			void Restart();
 			void Recompile();
-			void Log();
+			void Log(LogLevel log_level, const std::string& message, std::source_location location = std::source_location::current());
 
 			// What addon can do with simulations
 			void GetSimulations() const;

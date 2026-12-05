@@ -1,4 +1,5 @@
 #include "explore/addons.hpp"
+#include "explore/simulation-api.hpp"
 #include <print>
 #include <filesystem>
 
@@ -29,11 +30,34 @@ int main(int argc, char** argv) {
 	state.api = &api;
 
 	state.config = config.value();
-	state.simulations = Explore::Platforms::DetectAddons("simulation");
+	state.simulation_paths = Explore::Platforms::DetectAddons("simulation");
 	state.plugin_paths = Explore::Platforms::DetectAddons("plugin");
 	state.plugins = Explore::Platforms::BuildAndLoadPlugins(state);
 
-	if (state.plugins.empty() and state.simulations.empty()) {
+	Explore::Platforms::InitializePlugins(state);
+	
+	{
+		auto path = state.simulation_paths[0];
+		auto simulation = Explore::Platforms::BuildAndLoadAddon(state, "simulation", path);
+
+		if (not simulation.has_value()) {
+			Log(state, Explore::ERROR, "Failed to build and load simulation.");
+			return 69;
+		}
+		
+		state.loaded_simulations.push_back
+			(std::get<Explore::Simulations::Simulation>(simulation.value()));
+
+		state.active_simulation = &state.loaded_simulations[0];
+
+		auto InitializeSimulation = Explore::Platforms::FindSymbol
+			<Explore::Simulations::Init_t>
+			(state, state.active_simulation->handle, "ExploreSimulation_Init");
+
+		InitializeSimulation(*state.api, *state.active_simulation);
+	}
+
+	if (state.plugins.empty() and state.loaded_simulations.empty()) {
 		Explore::Log(state, Explore::INFO,
 			"No simulations nor plugins. Stopping.");
 		state.running = false;
@@ -41,7 +65,8 @@ int main(int argc, char** argv) {
 		Explore::Log(state, Explore::DEBUG, "Entering the main loop.");
 	}
 
-	while (state.running) {
+	// while (state.running) {
+		Log(state, Explore::DEBUG, "=========== FIRST ITERATION ============");
 		Explore::InvokeAll<&State::start_frame_funcs>(state);
 
 		if (state.active_simulation) {
@@ -55,7 +80,22 @@ int main(int argc, char** argv) {
 		}
 
 		Explore::InvokeAll<&State::end_frame_funcs>(state);
-	}
+
+		Log(state, Explore::DEBUG, "=========== SECOND ITERATION ============");
+		Explore::InvokeAll<&State::start_frame_funcs>(state);
+
+		if (state.active_simulation) {
+			Explore::InvokeAll<&State::before_step_funcs>(state);
+
+			state.active_source = state.active_simulation->name;
+			state.active_simulation->RunStep(*state.api, 1.0);
+			state.active_source = state.source;
+
+			Explore::InvokeAll<&State::after_step_funcs>(state);
+		}
+
+		Explore::InvokeAll<&State::end_frame_funcs>(state);
+	// }
 
 	Explore::Log(state, Explore::DEBUG, "Exitted main loop. Cleaning up.");
 	Explore::Platforms::CloseSimulations(state);

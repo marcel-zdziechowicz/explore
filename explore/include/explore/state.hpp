@@ -28,7 +28,7 @@ namespace Explore {
 		 * ========================================================================
 		 */
 
-		std::vector<std::filesystem::path> simulations = {};
+		std::vector<std::filesystem::path> simulation_paths = {};
 		std::vector<Simulations::Simulation> loaded_simulations = {};
 		Simulations::Simulation* active_simulation = nullptr;
 
@@ -57,8 +57,8 @@ namespace Explore {
 		using DependencyGraph = boost::directed_graph<Plugins::Plugin*>;
 		using Vertex = DependencyGraph::vertex_descriptor;
 
-		boost::directed_graph<Plugins::Plugin*> dependency_graph;
-		std::unordered_map<std::string, Vertex> dependency_map;
+		boost::directed_graph<Plugins::Plugin*> dependency_graph = {};
+		std::unordered_map<std::string, Vertex> dependency_map = {};
 	};
 
 	std::expected<Config, int> GetConfig(State& state, int argc, char** argv);
