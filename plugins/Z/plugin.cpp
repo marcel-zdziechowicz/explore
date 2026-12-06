@@ -1,4 +1,5 @@
 #include <print>
+
 #include <explore/explore.hpp>
 
 static constexpr std::string_view PLUGIN_NAME = "Plugin Z";

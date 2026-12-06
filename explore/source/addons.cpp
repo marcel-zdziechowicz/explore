@@ -6,6 +6,8 @@
 #include <variant>
 #include <print>
 
+#include <boost/graph/depth_first_search.hpp>
+#include <boost/graph/reverse_graph.hpp>
 #include <boost/graph/exception.hpp>
 #include <boost/graph/directed_graph.hpp>
 #include <boost/graph/topological_sort.hpp>
@@ -95,25 +97,16 @@ namespace Explore::Platforms {
 			return nullptr;
 		}
 
-		try {
-			dlerror(); // Discards all errors
-			void* handle = dlopen(addon_path.c_str(), RTLD_NOW | RTLD_LOCAL);
-			if (handle == nullptr) {
-				Log(state, ERROR, std::format("Failed dlopen - {}.", dlerror()));
-				return nullptr;
-			}
-
-			return handle;
-		} catch (const std::exception& error) {
-			Log(state, ERROR, std::format("Exception caught: {}", error.what()));
-			return nullptr;
-		} catch (...) {
-			Log(state, ERROR, std::format("Exception caught from {} at: {}", addon, path));
+		dlerror(); // Discards all errors
+		void* handle = dlopen(addon_path.c_str(), RTLD_NOW | RTLD_LOCAL);
+		if (handle == nullptr) {
+			Log(state, ERROR, std::format("Failed dlopen - {}.", dlerror()));
 			return nullptr;
 		}
+
+		return handle;
 	}
 
-	// TODO: Template this
 	std::optional<std::variant<Plugin, Simulation>> BuildAndLoadAddon
 		(State& state, const char* addon, const fs::path& addon_path) {
 		if (not BuildAddon(state, addon, addon_path)) {
@@ -148,13 +141,11 @@ namespace Explore::Platforms {
 		const char* name_symbol = "ExplorePlugin_Name";
 		const char* deps_symbol = "ExplorePlugin_Dependencies";
 
-		Log(state, DEBUG, "=========== STEP TWO =========");
 		// NOTE: Step One.
 		//
 		// Function iterates through plugins loading
 		// symbols and cleaning up the plugins that fail.
-		// It doesn't yet initialize anything. Plugins are
-		// in a dry state where almost no code should run.
+		// It doesn't yet initialize anything.
 
 		for (auto it = state.plugins.begin(); it != state.plugins.end(); it++) {
 			auto& plugin = *it;		
@@ -189,7 +180,8 @@ namespace Explore::Platforms {
 				it = state.plugins.erase(it) - 1;
 				continue;
 			} catch (...) {
-				Log(state, ERROR, std::format("Exception caught from plugin at: {}", plugin.path));
+				Log(state, ERROR, std::format("Exception caught from {} in {}",
+					name_symbol, plugin.path.filename()));
 				ClosePlugin(state, plugin);
 				it = state.plugins.erase(it) - 1;
 				continue;
@@ -222,83 +214,89 @@ namespace Explore::Platforms {
 			}
 		}
 
-		for (const auto& plugin: state.plugins) {
-			std::print(
-				"Plugin name: {}\n\t"
-				"Init={}\n\t" "Name={}\n\t" "Dependencies={}\n\t"
-				"handle={}\n\t" "path={}\n\t" "dependencies={}\n\n",
-				plugin.name,
-				(void*)plugin.Init, (void*)plugin.Name, (void*)plugin.Dependencies,
-				plugin.handle, plugin.path, plugin.dependencies
-			);
-		}
-
-		Log(state, DEBUG, "=========== STEP TWO =========");
-
-		// NOTE: Step Two.
-		//
-		// Now that all symbols are loaded vertices are
-		// added to the graph.
-
 		for (auto& plugin: state.plugins) {
 			auto name = std::string(plugin.name);
-			auto vertex = state.dependency_graph.add_vertex(&plugin);
-			state.dependency_map[name] = vertex;
+
+			if (state.dependency_map.contains(name)) {
+				auto vertex = state.dependency_map[name];
+				state.dependency_graph[vertex] = &plugin;
+			} else {
+				auto vertex = state.dependency_graph.add_vertex(&plugin);
+				state.dependency_map[name] = vertex;
+			}
+
+			for (const auto& dependency_sv: plugin.dependencies) {
+				auto dependency = std::string(dependency_sv);
+				if (not state.dependency_map.contains(dependency)) {
+					auto vertex = state.dependency_graph.add_vertex(nullptr);
+					state.dependency_map[dependency] = vertex;
+				}
+			}
 		}
 
-		std::println("Dependency map: {}", state.dependency_map);
+		auto reverse_graph = boost::make_reverse_graph(state.dependency_graph);
+		std::unordered_set<State::Vertex> visited = {};
 
-		Log(state, DEBUG, "=========== STEP THREE =========");
+		struct Visitor: boost::default_dfs_visitor {
+			std::unordered_set<State::Vertex>& mVisited;
+
+			Visitor(std::unordered_set<State::Vertex>& visited)
+				: mVisited(visited) {}
+
+			void discover_vertex(State::Vertex vertex, const State::DependencyGraph&) const {
+				mVisited.insert(vertex);
+			}
+		};
+
+		for (auto& [name, vertex]: state.dependency_map) {
+			if (state.dependency_graph[vertex] == nullptr) {
+				auto [begin, end] = boost::out_edges(vertex, reverse_graph);
+				for (auto it = begin; it != end; it++) {
+					auto parent_plugin = *reverse_graph[boost::target(*it, reverse_graph)];
+					Log(state, ERROR, std::format("Plugin '{}' has a missing dependency '{}'",
+						parent_plugin.name, name));
+				}
+
+				std::vector<boost::default_color_type> colors(
+					boost::num_vertices(reverse_graph)
+				);
+
+				auto color_map = boost::make_iterator_property_map(
+					colors.begin(),
+					boost::get(boost::vertex_index, reverse_graph)
+				);
+
+				boost::depth_first_visit(
+					reverse_graph,
+					vertex,
+					Visitor(visited),
+					color_map
+				);
+			}
+		}
+
+		for (auto& vertex: visited) {
+			auto& plugin = *state.dependency_graph[vertex];
+			ClosePlugin(state, plugin);
+			state.dependency_map.erase(std::string(plugin.name));
+			// TODO:You can't just remove vertices, because every
+			// vertex descriptor gets invalidated
+			boost::remove_vertex(vertex, state.dependency_graph);
+		}
 
 		// NOTE: Step three.
 		//
 		// After vertices are added. The loop iterates
 		// over the dependencies looking for missing
-		// dependencies. If a plugin is found it get
+		// dependencies. If a plugin is found it gets
 		// terminated
 
-		for (auto it = state.plugins.begin(); it != state.plugins.end(); it++) {
-			auto& plugin = *it;
-			for (const auto& dependency: plugin.dependencies) {
-				auto name =  std::string(dependency);
-
-				if (not state.dependency_map.contains(name)) {
-					Log(state, ERROR, std::format("Plugin '{}' is missing dependency '{}'. Closing plugin and its dependants.", plugin.name, name));
-					// NOTE: This is mad. But I'll figure it out eventually
-					
-					// NOTE: Finding all plugins that depend on the one that has a missing
-					// dependency and then closing them.
-					for (auto it2 = state.plugins.begin(); it2 != state.plugins.end(); it2++) {
-						if (std::ranges::contains(it2->dependencies, plugin.name)) {
-							Log(state, WARNING, std::format("Closing plugin '{}', because its dependency '{}' failed", it2->name, plugin.name));
-							// TODO: Close dependant
-						}
-					}
-					// TODO: Close plugin 
-					
-					break;
-				}
-
-			}
-		}
-
-		Log(state, DEBUG, "=========== STEP FOUR =========");
+		// [Code Deleted]
 
 		// NOTE: Step Four.
 		//
 		// Now everything should be fine and the graph
 		// can be connected, by adding edges.
-
-		for (auto& plugin: state.plugins) {
-			auto plugin_name = std::string(plugin.name);
-			for (const auto& dependency: plugin.dependencies) {
-				auto dependency_name = std::string(dependency);
-				state.dependency_graph.add_edge(
-					state.dependency_map[plugin_name],
-					state.dependency_map[dependency_name]
-				);
-			}
-		}
 
 		struct VertexWriter
 		{
@@ -332,8 +330,6 @@ namespace Explore::Platforms {
 			// Handle cycle
 		}
 
-		Log(state, DEBUG, "=========== STEP SIX =========");
-
 		// NOTE: Step Six.
 		//
 		// After sorting plugins are then put back
@@ -345,13 +341,7 @@ namespace Explore::Platforms {
 			sorted_plugins.push_back(*state.dependency_graph[vertex]);
 		}
 
-		for (const auto& plugin: sorted_plugins) {
-			std::println("{}", plugin.name);
-		}
-
 		state.plugins = sorted_plugins;
-
-		Log(state, DEBUG, "=========== STEP SEVEN =========");
 
 		// NOTE: Step Seven.
 		//
@@ -362,8 +352,7 @@ namespace Explore::Platforms {
 			CallPlugin(state, plugin, plugin.Init, plugin);
 		}
 
-		// TODO: Log INFO state.plugins.size() how many were initialized
-
+		Log(state, INFO, std::format("Initialized {} plugins.", state.plugins.size()));
 
 		// NOTE: Step Eigth.
 		//
@@ -397,27 +386,29 @@ namespace Explore::Platforms {
 	}
 
 	std::optional<Simulation> BuildAndLoadSimulation(State& state, const fs::path& path) {
-		// TODO: Use BuildAndLoadAddon
-
-		if (not BuildAddon(state, "simulation", path)) {
+		auto load_result = BuildAndLoadAddon(state, "simulation", path);
+		if (not load_result.has_value()) {
 			return std::nullopt;
 		}
 
-		void* handle = LoadAddon(state, "simulation", path);
-		if (handle == nullptr) {
+		auto simulation_variant = load_result.value();
+		if (not std::holds_alternative<Simulation>(simulation_variant)) {
 			return std::nullopt;
 		}
+
+		auto simulation = std::get<Simulation>(simulation_variant);
 
 		const char* symbol = "ExploreSimulation_Init";
-		auto SimulationInit = FindSymbol<Simulations::Init_t>(state, handle, symbol);
+		auto SimulationInit = FindSymbol<Simulations::Init_t>
+			(state, simulation.handle, symbol);
+
 		if (SimulationInit == nullptr) {
+			CloseSimulation(state, simulation);
 			return std::nullopt;
 		}
 
-		Simulation simulation = {};
-		simulation.handle = handle;
-
 		if (not SimulationInit(*state.api, simulation)) {
+			CloseSimulation(state, simulation);
 			return std::nullopt;
 		}
 
