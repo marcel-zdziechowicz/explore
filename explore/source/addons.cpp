@@ -4,7 +4,6 @@
 #include <iterator>
 #include <optional>
 #include <variant>
-#include <print>
 
 #include <boost/graph/depth_first_search.hpp>
 #include <boost/graph/reverse_graph.hpp>
@@ -26,8 +25,13 @@ namespace Explore::Platforms {
 
 	std::vector<fs::path> DetectAddons(const char* addon) {
 		std::vector<fs::path> retval = {};
-	
 		const auto addons = fs::path(std::format("{}s/", addon));
+
+		// TODO: Handle addon different than "simulation" or "plugin"
+		// TODO: Handle when path doesn't exist
+		// TODO: Handle when path is not a directory
+		// TODO: Handle insufficient permissions
+
 		for (auto addon_directory: fs::directory_iterator(addons)) {
 			if (not fs::is_directory(addon_directory)) {
 				continue;
@@ -36,11 +40,13 @@ namespace Explore::Platforms {
 			const auto addon_path = addon_directory.path();
 			const auto addon_source = addon_path / std::format("{}.cpp", addon);
 			if (not fs::exists(addon_source)) {
+				// TODO: Log INFO
 				continue;
 			}
 
 			const auto cmake_path = addon_path / "CMakeLists.txt";
 			if (not fs::exists(cmake_path)) {
+				// TODO: Log INFO
 				continue;
 			}
 
@@ -50,6 +56,8 @@ namespace Explore::Platforms {
 	}
 
 	bool BuildAddon(State& state, const char* addon, const fs::path& path) {
+		// TODO: Handle addon different than "simulation" or "plugin"
+
 		if (not fs::is_directory(path)) {
 			Log(state, WARNING, std::format("Path {} is not a directory.", path));
 			return false;
@@ -82,6 +90,8 @@ namespace Explore::Platforms {
 	}
 
 	void* LoadAddon(State& state, const char* addon, const fs::path& path) {
+		// TODO: Handle addon different than "simulation" or "plugin"
+
 		if (not fs::is_directory(path)) {
 			Log(state, WARNING, std::format("Path {} is not a directory.", path));
 			return nullptr;
@@ -109,6 +119,8 @@ namespace Explore::Platforms {
 
 	std::optional<std::variant<Plugin, Simulation>> BuildAndLoadAddon
 		(State& state, const char* addon, const fs::path& addon_path) {
+		// NOTE: BuildAddon and LoadAddon already log wrong addon value
+
 		if (not BuildAddon(state, addon, addon_path)) {
 			// NOTE: It's logged in BuildAddon
 			return std::nullopt;
@@ -136,6 +148,9 @@ namespace Explore::Platforms {
 		return std::nullopt;
 	}
 
+	// NOTE: This function is not yet finished
+	// and is not yet analyzed for improvements
+	// error handling, etc.
 	void InitializePlugins(State& state) {
 		const char* init_symbol = "ExplorePlugin_Init";
 		const char* name_symbol = "ExplorePlugin_Name";
@@ -243,7 +258,7 @@ namespace Explore::Platforms {
 			Visitor(std::unordered_set<State::Vertex>& visited)
 				: mVisited(visited) {}
 
-			void discover_vertex(State::Vertex vertex, const State::DependencyGraph&) const {
+			void discover_vertex(State::Vertex vertex, const boost::reverse_graph<boost::directed_graph<Plugin*>>&) const {
 				mVisited.insert(vertex);
 			}
 		};
@@ -369,6 +384,7 @@ namespace Explore::Platforms {
 		SortExtensionPoint<&State::after_step_funcs, &Plugin::AfterStep>(state);
 	}
 
+	// NOTE: This function is not yet analyzed
 	std::vector<Plugin> BuildAndLoadPlugins(State &state) {
 		std::vector<Plugin> retval = {};
 		for (const auto& path: state.plugin_paths) {
@@ -385,6 +401,7 @@ namespace Explore::Platforms {
 		return retval;
 	}
 
+	// NOTE: This function is not yet analyzed
 	std::optional<Simulation> BuildAndLoadSimulation(State& state, const fs::path& path) {
 		auto load_result = BuildAndLoadAddon(state, "simulation", path);
 		if (not load_result.has_value()) {
@@ -415,6 +432,9 @@ namespace Explore::Platforms {
 		return simulation;
 	}
 
+	// NOTE: This function is not yet analyzed and
+	// should not be until InitializePlugins is not
+	// implemented fully
 	void ClosePlugin(State& state, Plugins::Plugin& plugin) {
 		if (plugin.Cleanup) {
 			plugin.Cleanup(*state.api);
@@ -430,12 +450,14 @@ namespace Explore::Platforms {
 		}
 	}
 
+	// NOTE: Not analyzed
 	void ClosePlugins(State& state) {
 		for (auto& plugin: state.plugins) {
 			ClosePlugin(state, plugin);
 		}
 	}
 
+	// NOTE: Not analyzed
 	void CloseSimulation(State& state, Simulations::Simulation& simulation) {
 		if (simulation.Cleanup) {
 			simulation.Cleanup(*state.api);
@@ -451,6 +473,7 @@ namespace Explore::Platforms {
 		}
 	}
 
+	// NOTE: Not analyzed
 	void CloseSimulations(State& state) {
 		for (auto& simulation: state.loaded_simulations) {
 			CloseSimulation(state, simulation);

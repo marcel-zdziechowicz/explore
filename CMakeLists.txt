@@ -34,7 +34,6 @@ FetchContent_Declare(tomlplusplus
 )
 FetchContent_MakeAvailable(tomlplusplus)
 
-
 set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
 set(BUILD_CLI OFF CACHE BOOL "" FORCE)
 set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -45,9 +44,13 @@ FetchContent_Declare(
 	GIT_SHALLOW    TRUE
 )
 
-set(CMAKE_C_EXTENSIONS ON)
-FetchContent_MakeAvailable(libgit2)
-set(CMAKE_C_EXTENSIONS OFF)
+# TODO: Remove block after version 2.0.0, but leave MakeAvailable ofc
+block()
+	if (CMAKE_SYSTEM_NAME STREQUAL "Linux")
+		list(APPEND CMAKE_REQUIRED_DEFINITIONS -D_GNU_SOURCE)
+	endif()
+	FetchContent_MakeAvailable(libgit2)
+endblock()
 
 # EXPLORE-CORE LIBRARY
 file(GLOB_RECURSE EXPLORE_SOURCES CONFIGURE_DEPENDS
