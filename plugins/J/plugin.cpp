@@ -18,6 +18,7 @@ namespace Explore::Plugins {
 	bool ExplorePlugin_Dependencies(std::vector<std::string_view>& dependencies) {
 		std::println("{} - Dependencies", PLUGIN_NAME);
 		dependencies = {};
+		// dependencies = { "NonExistentDependency" };
 		return true;
 	}
 

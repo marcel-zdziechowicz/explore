@@ -156,12 +156,6 @@ namespace Explore::Platforms {
 		const char* name_symbol = "ExplorePlugin_Name";
 		const char* deps_symbol = "ExplorePlugin_Dependencies";
 
-		// NOTE: Step One.
-		//
-		// Function iterates through plugins loading
-		// symbols and cleaning up the plugins that fail.
-		// It doesn't yet initialize anything.
-
 		for (auto it = state.plugins.begin(); it != state.plugins.end(); it++) {
 			auto& plugin = *it;		
 
@@ -249,27 +243,48 @@ namespace Explore::Platforms {
 			}
 		}
 
+		// TODO: Dependency map should be local to this function (or should not be at all)
+
 		auto reverse_graph = boost::make_reverse_graph(state.dependency_graph);
-		std::unordered_set<State::Vertex> visited = {};
+
+		std::unordered_set<Plugin*> visited = {};
 
 		struct Visitor: boost::default_dfs_visitor {
-			std::unordered_set<State::Vertex>& mVisited;
+			std::unordered_set<Plugin*>& mVisited;
+			State& mState;
 
-			Visitor(std::unordered_set<State::Vertex>& visited)
-				: mVisited(visited) {}
+			Visitor(State& state, std::unordered_set<Plugin*>& visited)
+				: mVisited(visited), mState(state) {}
 
-			void discover_vertex(State::Vertex vertex, const boost::reverse_graph<boost::directed_graph<Plugin*>>&) const {
-				mVisited.insert(vertex);
+			void discover_vertex(State::Vertex vertex, const boost::reverse_graph<boost::directed_graph<Plugin*>>& graph) const {
+				// NOTE: In the future check if plugin is nullptr.
+				// I think that beside the first call no other
+				// plugin in the graph should be nullptr. So,
+				// think about it and try to prove it.
+
+				// TODO: Log that this plugin will be closed and tell who's fault is this
+				
+				// NOTE: In the reverse graph out_edges point dependants
+				// And in_edges point dependencies. And vertex is called when
+				// one of the dependencies fails.
+
+				Log(mState, ERROR, std::format(""));
+				auto plugin = graph[vertex];
+				mVisited.insert(plugin);
 			}
 		};
+		
+		// NOTE: I think I have a fucking big observation.
+		// Missing dependencies will always be leaves, but
+		// not all leaves are missing dependencies. I messed
+		// up terminology. Clarification. Missing dependencies
+		// never out_edges (in the normaln not reversed graph)
 
-		for (auto& [name, vertex]: state.dependency_map) {
-			if (state.dependency_graph[vertex] == nullptr) {
-				auto [begin, end] = boost::out_edges(vertex, reverse_graph);
-				for (auto it = begin; it != end; it++) {
-					auto parent_plugin = *reverse_graph[boost::target(*it, reverse_graph)];
-					Log(state, ERROR, std::format("Plugin '{}' has a missing dependency '{}'",
-						parent_plugin.name, name));
+		{
+			auto [begin, end] = boost::vertices(reverse_graph);
+			for (auto it = begin; it != end; it++) {
+				if (reverse_graph[*it] != nullptr) {
+					continue;
 				}
 
 				std::vector<boost::default_color_type> colors(
@@ -281,75 +296,46 @@ namespace Explore::Platforms {
 					boost::get(boost::vertex_index, reverse_graph)
 				);
 
-				boost::depth_first_visit(
-					reverse_graph,
-					vertex,
-					Visitor(visited),
-					color_map
-				);
+				boost::depth_first_visit(reverse_graph, *it, Visitor(state, visited), color_map);
 			}
 		}
 
-		for (auto& vertex: visited) {
-			auto& plugin = *state.dependency_graph[vertex];
-			ClosePlugin(state, plugin);
-			state.dependency_map.erase(std::string(plugin.name));
-			// TODO:You can't just remove vertices, because every
-			// vertex descriptor gets invalidated
-			boost::remove_vertex(vertex, state.dependency_graph);
+		for (auto plugin: visited) {
+			auto [begin, end] = boost::vertices(state.dependency_graph);
+			for (auto it = begin; it != end; it++) {
+				if (state.dependency_graph[*it] == plugin) {
+					boost::remove_vertex(*it, state.dependency_graph);
+					break;
+				}
+			}
+
+			if (plugin == nullptr) {
+				continue;
+			}
+
+			ClosePlugin(state, *plugin);
 		}
 
-		// NOTE: Step three.
-		//
-		// After vertices are added. The loop iterates
-		// over the dependencies looking for missing
-		// dependencies. If a plugin is found it gets
-		// terminated
-
-		// [Code Deleted]
-
-		// NOTE: Step Four.
-		//
-		// Now everything should be fine and the graph
-		// can be connected, by adding edges.
-
-		struct VertexWriter
-		{
+		struct VertexWriter {
 				const boost::directed_graph<Plugins::Plugin*>& graph;
 
-				void operator()(std::ostream& out, boost::directed_graph<Plugins::Plugin*>::vertex_descriptor vertex) const
-				{
+				void operator()(std::ostream& out, boost::directed_graph<Plugins::Plugin*>::vertex_descriptor vertex) const {
+					if (graph[vertex] != nullptr) {
 						out << "[label=\"" << graph[vertex]->name << "\"]";
+					}
 				}
 		};
 
-
 		std::ofstream file("plugins.dot");
 		boost::write_graphviz(file, state.dependency_graph, VertexWriter{state.dependency_graph});
-		boost::write_graphviz(std::cout, state.dependency_graph, VertexWriter{state.dependency_graph});
-
-		Log(state, DEBUG, "=========== STEP FIVE =========");
-		
-		// NOTE: Step Five.
-		//
-		// The graph is ready to use. It's sorting time.
-		// This step is an attempt to topologically sort
-		// plugins and detect cycles.
 
 		std::vector<State::Vertex> order = {};
 
 		try {
 			boost::topological_sort(state.dependency_graph, std::back_inserter(order));
 		} catch (const boost::not_a_dag&) {
-			Log(state, ERROR, "Shit");
-			// Handle cycle
+			Log(state, ERROR, "Shit. Just fucking handle this.");
 		}
-
-		// NOTE: Step Six.
-		//
-		// After sorting plugins are then put back
-		// in the state.plugins vector in the correct
-		// order.
 
 		std::vector<Plugin> sorted_plugins = {};
 		for (const auto& vertex: order) {
@@ -358,20 +344,11 @@ namespace Explore::Platforms {
 
 		state.plugins = sorted_plugins;
 
-		// NOTE: Step Seven.
-		//
-		// Now plugins can be initialized in the
-		// correct order.
-
 		for (auto& plugin: state.plugins) {
 			CallPlugin(state, plugin, plugin.Init, plugin);
 		}
 
 		Log(state, INFO, std::format("Initialized {} plugins.", state.plugins.size()));
-
-		// NOTE: Step Eigth.
-		//
-		// Populating and sorting extension point vectors.
 
 		PopulateExtensionPointVector<&State::start_frame_funcs, &Plugin::StartFrame>(state);
 		PopulateExtensionPointVector<&State::end_frame_funcs, &Plugin::EndFrame>(state);
