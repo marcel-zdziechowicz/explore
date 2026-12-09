@@ -1,4 +1,5 @@
 #include <cctype>
+#include <cstdlib>
 #include <dlfcn.h>
 #include <fstream>
 #include <iterator>
@@ -243,7 +244,19 @@ namespace Explore::Platforms {
 			}
 		}
 
-		// TODO: Dependency map should be local to this function (or should not be at all)
+		for (const auto& [plugin_name, plugin_vertex]: state.dependency_map) {
+			auto plugin = state.dependency_graph[plugin_vertex];
+
+			if (plugin == nullptr) {
+				continue;
+			}
+
+			for (const auto& dependency: plugin->dependencies) {
+				auto dependency_name = std::string(dependency);
+				auto dependency_vertex = state.dependency_map[dependency_name];
+				state.dependency_graph.add_edge(plugin_vertex, dependency_vertex);
+			}
+		}
 
 		auto reverse_graph = boost::make_reverse_graph(state.dependency_graph);
 
@@ -257,28 +270,17 @@ namespace Explore::Platforms {
 				: mVisited(visited), mState(state) {}
 
 			void discover_vertex(State::Vertex vertex, const boost::reverse_graph<boost::directed_graph<Plugin*>>& graph) const {
-				// NOTE: In the future check if plugin is nullptr.
-				// I think that beside the first call no other
-				// plugin in the graph should be nullptr. So,
-				// think about it and try to prove it.
-
 				// TODO: Log that this plugin will be closed and tell who's fault is this
-				
 				// NOTE: In the reverse graph out_edges point dependants
 				// And in_edges point dependencies. And vertex is called when
 				// one of the dependencies fails.
 
 				Log(mState, ERROR, std::format(""));
 				auto plugin = graph[vertex];
+
 				mVisited.insert(plugin);
 			}
 		};
-		
-		// NOTE: I think I have a fucking big observation.
-		// Missing dependencies will always be leaves, but
-		// not all leaves are missing dependencies. I messed
-		// up terminology. Clarification. Missing dependencies
-		// never out_edges (in the normaln not reversed graph)
 
 		{
 			auto [begin, end] = boost::vertices(reverse_graph);
@@ -304,42 +306,40 @@ namespace Explore::Platforms {
 			auto [begin, end] = boost::vertices(state.dependency_graph);
 			for (auto it = begin; it != end; it++) {
 				if (state.dependency_graph[*it] == plugin) {
+					boost::clear_vertex(*it, state.dependency_graph);
 					boost::remove_vertex(*it, state.dependency_graph);
+
+					if (plugin != nullptr) {
+						auto name = std::string(plugin->name);
+						state.dependency_map.erase(name);
+						ClosePlugin(state, *plugin);
+					}
+
 					break;
 				}
 			}
-
-			if (plugin == nullptr) {
-				continue;
-			}
-
-			ClosePlugin(state, *plugin);
 		}
 
-		struct VertexWriter {
-				const boost::directed_graph<Plugins::Plugin*>& graph;
+		// Detect cycles with strong_components
 
-				void operator()(std::ostream& out, boost::directed_graph<Plugins::Plugin*>::vertex_descriptor vertex) const {
-					if (graph[vertex] != nullptr) {
-						out << "[label=\"" << graph[vertex]->name << "\"]";
-					}
-				}
-		};
-
-		std::ofstream file("plugins.dot");
-		boost::write_graphviz(file, state.dependency_graph, VertexWriter{state.dependency_graph});
-
-		std::vector<State::Vertex> order = {};
+		std::vector<State::Vertex> order;
+		auto index_map = boost::get(boost::vertex_index, state.dependency_graph);
+		unsigned int index = 0;
+		for (auto [it, end] = boost::vertices(state.dependency_graph); it != end; ++it) {
+			boost::put(index_map, *it, index++);
+		}
 
 		try {
 			boost::topological_sort(state.dependency_graph, std::back_inserter(order));
-		} catch (const boost::not_a_dag&) {
+		} catch (const boost::not_a_dag& error) {
 			Log(state, ERROR, "Shit. Just fucking handle this.");
+			// TODO: Return error - undetected cycles
 		}
 
 		std::vector<Plugin> sorted_plugins = {};
-		for (const auto& vertex: order) {
-			sorted_plugins.push_back(*state.dependency_graph[vertex]);
+		for (auto& vertex: order) {
+			auto plugin = state.dependency_graph[vertex];
+			sorted_plugins.push_back(*plugin);
 		}
 
 		state.plugins = sorted_plugins;
