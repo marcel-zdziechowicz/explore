@@ -1,0 +1,27 @@
+digraph G {
+0[label="Plugin S"];
+1[label="Plugin W"];
+2[label="Plugin X"];
+3[label="Plugin Q"];
+4[label="Plugin T"];
+5[label="Plugin Y"];
+6[label="Plugin P"];
+7[label="Plugin V"];
+8[label="Plugin A"];
+9[label="Plugin B"];
+10[label="Plugin D"];
+11[label="Plugin C"];
+12[label="Plugin E"];
+13[label="Plugin Z"];
+9->10 ;
+6->3 ;
+11->12 ;
+0->4 ;
+2->3 ;
+2->4 ;
+2->5 ;
+2->1 ;
+7->1 ;
+8->9 ;
+8->11 ;
+}

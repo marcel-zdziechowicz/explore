@@ -1,5 +1,3 @@
-#include <print>
-
 #include <explore/explore.hpp>
 
 static constexpr std::string_view PLUGIN_NAME = "Plugin Z";
@@ -9,7 +7,6 @@ namespace Explore::Plugins {
 	extern "C"
 	__attribute__((visibility("default")))
 	bool ExplorePlugin_Name(std::string_view& name) {
-		std::println("{} - Name", PLUGIN_NAME);
 		name = PLUGIN_NAME;
 		return true;
 	}
@@ -17,8 +14,7 @@ namespace Explore::Plugins {
 	extern "C"
 	__attribute__((visibility("default")))
 	bool ExplorePlugin_Dependencies(std::vector<std::string_view>& dependencies) {
-		std::println("{} - Dependencies", PLUGIN_NAME);
-		dependencies = {};
+		dependencies = { "Plugin Z" };
 		return true;
 	}
 
