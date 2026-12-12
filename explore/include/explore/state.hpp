@@ -6,6 +6,7 @@
 #include <expected>
 
 #include <boost/graph/directed_graph.hpp>
+#include <boost/graph/reverse_graph.hpp>
 
 #include "explore/logger.hpp"
 #include "explore/plugin-api.hpp"
@@ -55,10 +56,12 @@ namespace Explore {
 		Explore::API* api = nullptr;
 
 		using DependencyGraph = boost::directed_graph<Plugins::Plugin*>;
+		using ReverseDependencyGraph = boost::reverse_graph<DependencyGraph>;
 		using Vertex = DependencyGraph::vertex_descriptor;
+		using DependencyMap = std::unordered_map<std::string, Vertex>;
 
-		boost::directed_graph<Plugins::Plugin*> dependency_graph = {};
-		std::unordered_map<std::string, Vertex> dependency_map = {};
+		DependencyGraph dependency_graph = {};
+		DependencyMap dependency_map = {};
 	};
 
 	std::expected<Config, int> GetConfig(State& state, int argc, char** argv);

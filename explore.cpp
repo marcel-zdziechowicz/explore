@@ -34,8 +34,53 @@ int main(int argc, char** argv) {
 	state.plugin_paths = Explore::Platforms::DetectAddons("plugin");
 	state.plugins = Explore::Platforms::BuildAndLoadPlugins(state);
 
+	{
+		auto begin = state.plugins.begin();
+		auto end = state.plugins.end();
+		for (auto it = begin; it != end; it++) {
+			if (not Explore::LoadSymbols(state, *it)) {
+				it = state.plugins.erase(it) - 1;
+			}
+		}
+	}
+
+	auto [graph, map] = MakeDependencyGraph(state.plugins);
+	ConnectDependencyGraph(graph, map);
+
+	{ // TODO: Remove when this is all done
+		std::ofstream file("original_plugins.dot");
+		boost::write_graphviz(file, graph, VertexWriter{graph});
+		std::system("dot -Tsvg original_plugins.dot -o original_plugins.svg");
+	}
+
+	auto reverse_graph = boost::make_reverse_graph(graph);
+
+	{
+		auto plugins_to_unload = FindPluginsWithMissingDependencies(state, reverse_graph);
+		UnloadPlugins(state, graph, map, plugins_to_unload);
+	}
+
+	{ // TODO: Remove when this is all done
+		std::ofstream file("no_missing_plugins.dot");
+		boost::write_graphviz(file, graph, VertexWriter{graph});
+		std::system("dot -Tsvg no_missing_plugins.dot -o no_missing_plugins.svg");
+	}
+
+	{
+		auto plugins_to_unload = FindPluginsWithCycles(state, reverse_graph);
+		UnloadPlugins(state, graph, map, plugins_to_unload);
+	}
+
+	{ // TODO: Remove when this is all done
+		std::ofstream file("no_cycles.dot");
+		boost::write_graphviz(file, graph, VertexWriter{graph});
+		std::system("dot -Tsvg no_cycles.dot -o no_cycles.svg");
+	}
+
+	state.plugins = SortDependencyGraph(state, graph);
+
 	Explore::Platforms::InitializePlugins(state);
-	
+
 	{
 		auto path = state.simulation_paths[0];
 		auto simulation = Explore::Platforms::BuildAndLoadAddon(state, "simulation", path);
