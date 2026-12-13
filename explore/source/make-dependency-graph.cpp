@@ -16,12 +16,24 @@ namespace Explore {
 				map[name] = vertex;
 			}
 
-			for (const auto& dependency_sv: plugin.dependencies) {
-				auto dependency = std::string(dependency_sv);
+			for (auto it = plugin.dependencies.begin(); it != plugin.dependencies.end();) {
+				auto dependency = std::string(*it);
+
+				if (dependency == name) {
+					// TODO: Log(state, WARNING, std::format(
+					// 	"Plugin '{}' declares itself as its dependency",
+					// 	plugin->name
+					// ));
+					plugin.dependencies.erase(it);
+					continue;
+				}
+
 				if (not map.contains(dependency)) {
 					auto vertex = graph.add_vertex(nullptr);
 					map[dependency] = vertex;
 				}
+
+				it++;
 			}
 		}
 
@@ -35,7 +47,7 @@ namespace Explore {
 			for (const auto& dependency: plugin->dependencies) {
 				auto dependency_name = std::string(dependency);
 				auto dependency_vertex = map[dependency_name];
-				graph.add_edge(plugin_vertex, dependency_vertex);
+				graph.add_edge(dependency_vertex, plugin_vertex);
 			}
 		}
 		

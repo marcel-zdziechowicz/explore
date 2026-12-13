@@ -166,10 +166,33 @@ namespace Explore {
 	SymbolType* FindSymbol(State& state, void* handle, const char* symbol_name);
 	bool LoadSymbols(State& state, Plugin& plugin);
 
+	/**
+	 * @brief Creates a reversed dependency graph.
+	 *
+	 * Given a collection of plugins, this function creates a reversed dependency
+	 * graph, where edges point from dependencies to the plugins that depend on them.
+	 *
+	 * For a given plugin `vertex`, its dependencies are represented by its incoming
+	 * edges (`boost::in_edges`). The dependency vertices can be obtained using
+	 * `boost::source` on those edges.
+	 *
+	 * @param plugins Collection of plugins.
+	 *
+	 * @return DependencyGraph and DependencyMap.
+	 */
 	std::pair<DependencyGraph, DependencyMap> MakeDependencyGraph(std::vector<Plugin>& plugins);
+
 	std::unordered_set<Plugin*> FindPluginsWithMissingDependencies (State& state, DependencyGraph& graph);
 	std::unordered_set<Plugin*> FindPluginsWithCycles(State& state, DependencyGraph& graph);
 	void UnloadPlugins(State& state, DependencyGraph& graph, DependencyMap& map, std::unordered_set<Plugin*>& plugins);
+
+	/**
+	 * @brief Sorts dependency graph and returns ordered collection of plugins.
+	 * 
+	 * Assumption:
+	 *	- graph doesn't have cycles.
+	 *
+	 */
 	std::vector<Plugin> SortDependencyGraph(State& state, DependencyGraph& graph);
 	std::unordered_set<Plugin*> FindDependentPlugins(State& state, DependencyGraph& graph, Vertex& vertex);
 	void FixDependencyGraphIndices(DependencyGraph& graph);

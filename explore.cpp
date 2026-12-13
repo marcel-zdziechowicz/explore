@@ -60,7 +60,8 @@ int main(int argc, char** argv) {
 
 	auto [graph, map] = Explore::MakeDependencyGraph(state.plugins);
 
-	{ // TODO: Remove when this is all done
+	constexpr bool visualize = true;
+	if constexpr (visualize) {
 		std::ofstream file("original_plugins.dot");
 		boost::write_graphviz(file, graph, VertexWriter{graph});
 		std::system("dot -Tsvg original_plugins.dot -o original_plugins.svg");
@@ -71,7 +72,7 @@ int main(int argc, char** argv) {
 		Explore::UnloadPlugins(state, graph, map, plugins_to_unload);
 	}
 
-	{ // TODO: Remove when this is all done
+	if constexpr (visualize) {
 		std::ofstream file("no_missing_plugins.dot");
 		boost::write_graphviz(file, graph, VertexWriter{graph});
 		std::system("dot -Tsvg no_missing_plugins.dot -o no_missing_plugins.svg");
@@ -82,16 +83,18 @@ int main(int argc, char** argv) {
 		UnloadPlugins(state, graph, map, plugins_to_unload);
 	}
 
-	{ // TODO: Remove when this is all done
+	state.plugins = Explore::SortDependencyGraph(state, graph);
+	std::tie(graph, map) = Explore::MakeDependencyGraph(state.plugins);
+
+	if constexpr (visualize) {
 		std::ofstream file("no_cycles.dot");
 		boost::write_graphviz(file, graph, VertexWriter{graph});
 		std::system("dot -Tsvg no_cycles.dot -o no_cycles.svg");
 	}
 
-	state.plugins = Explore::SortDependencyGraph(state, graph);
 	Explore::InitializePlugins(state, graph, map, state.plugins);
 	
-	{ // TODO: Remove when this is all done
+	if constexpr (visualize) {
 		std::ofstream file("initialized_plugins.dot");
 		boost::write_graphviz(file, graph, VertexWriter{graph});
 		std::system("dot -Tsvg initialized_plugins.dot -o initialized_plugins.svg");

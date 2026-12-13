@@ -10,12 +10,17 @@ namespace Explore {
 		try {
 			boost::topological_sort(graph, std::back_inserter(order));
 		} catch (const boost::not_a_dag& error) {
-			Log(state, ERROR, "Unexpected cycles found after cycle detection.");
+			Log(state, ERROR, "Sorting failed. The graph has cycles.");
 			order.clear();
 		}
 
 		for (auto& vertex: order) {
 			auto plugin = graph[vertex];
+
+			if (plugin == nullptr) {
+				continue;
+			}
+
 			sorted_plugins.push_back(*plugin);
 		}
 

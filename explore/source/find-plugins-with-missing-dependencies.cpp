@@ -4,25 +4,23 @@
 
 namespace Explore {
 	std::unordered_set<Plugin*> FindPluginsWithMissingDependencies (State& state, DependencyGraph& graph) {
-		auto reverse_graph = boost::make_reverse_graph(graph);
 		std::unordered_set<Plugin*> visited = {};
-		auto [begin, end] = boost::vertices(reverse_graph);
+		auto [begin, end] = boost::vertices(graph);
 		for (auto it = begin; it != end; it++) {
-			if (reverse_graph[*it] != nullptr) {
+			if (graph[*it] != nullptr) {
 				continue;
 			}
 
 			std::vector<boost::default_color_type> colors(
-				boost::num_vertices(reverse_graph)
+				boost::num_vertices(graph)
 			);
 
 			auto color_map = boost::make_iterator_property_map(
-				colors.begin(),
-				boost::get(boost::vertex_index, reverse_graph)
+				colors.begin(), boost::get(boost::vertex_index, graph)
 			);
 
 			boost::depth_first_visit(
-				reverse_graph, *it,
+				graph, *it,
 				Visitor(state, visited),
 				color_map
 			);
