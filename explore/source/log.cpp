@@ -1,7 +1,6 @@
 #include <print>
 
-#include "explore/logger.hpp"
-#include "explore/state.hpp"
+#include "explore/explore.hpp"
 
 namespace Explore {
 	std::string_view LogLevelToString(LogLevel log_level) {
@@ -38,12 +37,7 @@ namespace Explore {
 		}
 	}
 
-	void Log(
-		State& state,
-		LogLevel log_level,
-		const std::string& message,
-		std::source_location location
-	) {
+	void Log(State& state, LogLevel log_level, const std::string& message, std::source_location location) {
 
 		using namespace std::chrono;
 		auto timestamp = duration_cast<milliseconds>(

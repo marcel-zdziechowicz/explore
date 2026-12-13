@@ -2,8 +2,7 @@
 #include <CLI/CLI.hpp>
 #include <toml++/toml.hpp>
 
-#include "explore/state.hpp"
-#include "explore/logger.hpp"
+#include "explore/explore.hpp"
 
 namespace Explore {
 	std::expected<Config, int> GetConfig(State& state, int argc, char** argv) {

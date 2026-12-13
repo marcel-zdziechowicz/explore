@@ -1,11 +1,23 @@
-#include "explore/addons.hpp"
-#include "explore/simulation-api.hpp"
 #include <print>
+#include <fstream>
 #include <filesystem>
+
+#include <boost/graph/graphviz.hpp>
 
 #include <explore/explore.hpp>
 
-using Explore::State;
+struct VertexWriter {
+	const boost::directed_graph<Explore::Plugin*>& graph;
+
+	using explore_graph = boost::directed_graph<Explore::Plugin*>;
+	using explore_vertex_t = explore_graph::vertex_descriptor;
+
+	void operator()(std::ostream& out, explore_vertex_t vertex) const {
+		if (graph[vertex] != nullptr) {
+			out << "[label=\"" << graph[vertex]->name << "\"]";
+		}
+	}
+};
 
 int main(int argc, char** argv) {
 
@@ -30,22 +42,23 @@ int main(int argc, char** argv) {
 	state.api = &api;
 
 	state.config = config.value();
-	state.simulation_paths = Explore::Platforms::DetectAddons("simulation");
-	state.plugin_paths = Explore::Platforms::DetectAddons("plugin");
-	state.plugins = Explore::Platforms::BuildAndLoadPlugins(state);
+	state.simulation_paths = Explore::FindAddonPaths("simulation");
+	state.plugin_paths = Explore::FindAddonPaths("plugin");
+	state.plugins = Explore::BuildAndLoadPlugins(state);
 
 	{
 		auto begin = state.plugins.begin();
 		auto end = state.plugins.end();
-		for (auto it = begin; it != end; it++) {
+		for (auto it = begin; it != end;) {
 			if (not Explore::LoadSymbols(state, *it)) {
-				it = state.plugins.erase(it) - 1;
+				it = state.plugins.erase(it);
+			} else {
+				it++;
 			}
 		}
 	}
 
-	auto [graph, map] = MakeDependencyGraph(state.plugins);
-	ConnectDependencyGraph(graph, map);
+	auto [graph, map] = Explore::MakeDependencyGraph(state.plugins);
 
 	{ // TODO: Remove when this is all done
 		std::ofstream file("original_plugins.dot");
@@ -53,11 +66,9 @@ int main(int argc, char** argv) {
 		std::system("dot -Tsvg original_plugins.dot -o original_plugins.svg");
 	}
 
-	auto reverse_graph = boost::make_reverse_graph(graph);
-
 	{
-		auto plugins_to_unload = FindPluginsWithMissingDependencies(state, reverse_graph);
-		UnloadPlugins(state, graph, map, plugins_to_unload);
+		auto plugins_to_unload = Explore::FindPluginsWithMissingDependencies(state, graph);
+		Explore::UnloadPlugins(state, graph, map, plugins_to_unload);
 	}
 
 	{ // TODO: Remove when this is all done
@@ -67,7 +78,7 @@ int main(int argc, char** argv) {
 	}
 
 	{
-		auto plugins_to_unload = FindPluginsWithCycles(state, reverse_graph);
+		auto plugins_to_unload = Explore::FindPluginsWithCycles(state, graph);
 		UnloadPlugins(state, graph, map, plugins_to_unload);
 	}
 
@@ -77,13 +88,31 @@ int main(int argc, char** argv) {
 		std::system("dot -Tsvg no_cycles.dot -o no_cycles.svg");
 	}
 
-	state.plugins = SortDependencyGraph(state, graph);
+	state.plugins = Explore::SortDependencyGraph(state, graph);
+	Explore::InitializePlugins(state, graph, map, state.plugins);
+	
+	{ // TODO: Remove when this is all done
+		std::ofstream file("initialized_plugins.dot");
+		boost::write_graphviz(file, graph, VertexWriter{graph});
+		std::system("dot -Tsvg initialized_plugins.dot -o initialized_plugins.svg");
+	}
 
-	Explore::Platforms::InitializePlugins(state);
+	using Explore::State;
+	using Explore::Plugin;
+
+	PopulateExtensionPointVector<&State::start_frame_funcs, &Plugin::StartFrame>(state);
+	PopulateExtensionPointVector<&State::end_frame_funcs, &Plugin::EndFrame>(state);
+	PopulateExtensionPointVector<&State::before_step_funcs, &Plugin::BeforeStep>(state);
+	PopulateExtensionPointVector<&State::after_step_funcs, &Plugin::AfterStep>(state);
+
+	SortExtensionPoint<&State::start_frame_funcs, &Plugin::StartFrame>(state);
+	SortExtensionPoint<&State::end_frame_funcs, &Plugin::EndFrame>(state);
+	SortExtensionPoint<&State::before_step_funcs, &Plugin::BeforeStep>(state);
+	SortExtensionPoint<&State::after_step_funcs, &Plugin::AfterStep>(state);
 
 	{
 		auto path = state.simulation_paths[0];
-		auto simulation = Explore::Platforms::BuildAndLoadAddon(state, "simulation", path);
+		auto simulation = Explore::BuildAndLoadAddon(state, "simulation", path);
 
 		if (not simulation.has_value()) {
 			Log(state, Explore::ERROR, "Failed to build and load simulation.");
@@ -95,7 +124,7 @@ int main(int argc, char** argv) {
 
 		state.active_simulation = &state.loaded_simulations[0];
 
-		auto InitializeSimulation = Explore::Platforms::FindSymbol
+		auto InitializeSimulation = Explore::FindSymbol
 			<Explore::Simulations::Init_t>
 			(state, state.active_simulation->handle, "ExploreSimulation_Init");
 
@@ -143,8 +172,9 @@ int main(int argc, char** argv) {
 	// }
 
 	Explore::Log(state, Explore::DEBUG, "Exitted main loop. Cleaning up.");
-	Explore::Platforms::CloseSimulations(state);
-	Explore::Platforms::ClosePlugins(state);
+	Explore::CloseSimulations(state);
+	Explore::ClosePlugins(state);
+
 	state.log_info.file_stream.close();
 
 	return 0;

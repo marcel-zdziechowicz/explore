@@ -1,12 +1,11 @@
-#include "explore/addons.hpp"
-#include "explore/logger.hpp"
+#include "explore/explore.hpp"
 
 namespace Explore {
 	namespace fs = std::filesystem;
 
-	std::vector<fs::path> DetectAddons(const char* addon) {
-		std::vector<fs::path> retval = {};
+	std::vector<fs::path> FindAddonPaths(const char* addon) {
 		const auto addons = fs::path(std::format("{}s/", addon));
+		std::vector<fs::path> retval = {};
 
 		// TODO: Handle addon different than "simulation" or "plugin"
 		// TODO: Handle when path doesn't exist

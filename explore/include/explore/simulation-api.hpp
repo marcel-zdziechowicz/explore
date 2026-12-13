@@ -4,9 +4,7 @@
 #include <string_view>
 #include <filesystem>
 
-namespace Explore {
-	class API;
-}
+namespace Explore { class API; }
 
 namespace Explore::Simulations {
 	struct Simulation;

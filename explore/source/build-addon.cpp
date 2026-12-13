@@ -1,9 +1,9 @@
-#include "explore/addons.hpp"
+#include "explore/explore.hpp"
 
 namespace Explore {
 	namespace fs = std::filesystem;
 
-	bool BuildAddon(State& state, const char* addon, const fs::path& path) {
+	bool BuildAddon(State& state, const char* addon, const Path& path) {
 		// TODO: Handle addon different than "simulation" or "plugin"
 
 		if (not fs::is_directory(path)) {
@@ -28,6 +28,7 @@ namespace Explore {
 			"cmake -S {} -B {} >/dev/null 2>&1 "
 			"&& cmake --build {} >/dev/null 2>&1",
 			path, build_path, build_path);
+
 		auto status = std::system(command.c_str());
 
 		if (status != 0) {

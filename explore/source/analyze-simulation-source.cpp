@@ -1,27 +1,6 @@
-#include <filesystem>
-#include <unordered_map>
-#include <optional>
-#include <string_view>
-#include <string>
+#include "explore/explore.hpp"
 
-#include <clang-c/CXString.h>
-#include <clang-c/Index.h>
-
-#include "explore/state.hpp"
-#include "explore/logger.hpp"
-
-namespace Explore::Simulations {
-	struct FieldInfo {
-		std::string name;
-		std::string type;
-		std::size_t offset;
-		std::size_t size;
-		std::size_t alignment;
-		std::size_t stride;
-		std::size_t count;
-		bool is_array;
-	};
-
+namespace Explore {
 	constexpr std::string_view LayoutError(long long code) {
     switch (code) {
 			case CXTypeLayoutError_Invalid:          return "Invalid type";
@@ -33,9 +12,9 @@ namespace Explore::Simulations {
 			default:                                 return "Unknown error";
     }
 	}
-	
+
 	inline std::optional<std::unordered_map<std::string, FieldInfo>>
-	Analyze(State& state, const std::filesystem::path& index_file) {
+	AnalyzeSimulationSource(State& state, const Path& index_file) {
 
 		if (not std::filesystem::exists(index_file)) {
 			Log(state, ERROR, std::format("Simulation file doesn't exist: {}", index_file));

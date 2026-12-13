@@ -1,9 +1,9 @@
-#include "explore/addons.hpp"
+#include "explore/explore.hpp"
 
 namespace Explore {
 	namespace fs = std::filesystem;
 
-	void* LoadAddon(State& state, const char* addon, const fs::path& path) {
+	Handle LoadAddon(State& state, const char* addon, const Path& path) {
 		// TODO: Handle addon different than "simulation" or "plugin"
 
 		if (not fs::is_directory(path)) {

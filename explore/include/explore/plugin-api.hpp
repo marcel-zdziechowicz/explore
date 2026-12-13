@@ -5,9 +5,7 @@
 #include <filesystem>
 #include <vector>
 
-namespace Explore {
-	class API;
-}
+namespace Explore { class API; }
 
 namespace Explore::Plugins {
 	struct Plugin;

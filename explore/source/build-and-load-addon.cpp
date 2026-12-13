@@ -1,12 +1,7 @@
-#include "explore/addons.hpp"
+#include "explore/explore.hpp"
 
 namespace Explore {
-	namespace fs = std::filesystem;
-	using Plugins::Plugin;
-	using Simulations::Simulation;
-
-	std::optional<std::variant<Plugin, Simulation>> BuildAndLoadAddon
-		(State& state, const char* addon, const fs::path& addon_path) {
+	std::optional<Addon> BuildAndLoadAddon(State& state, const char* addon, const Path& addon_path) {
 		// NOTE: BuildAddon and LoadAddon already log wrong addon value
 
 		if (not BuildAddon(state, addon, addon_path)) {
