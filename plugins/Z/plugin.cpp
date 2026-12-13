@@ -29,7 +29,7 @@ namespace Explore::Plugins {
 		plugin.AfterStep = { AfterStep, 0 };
 		plugin.Cleanup = Cleanup;
 
-		return true;
+		return false;
 	}
 
 	bool StartFrame(API& explore) {

@@ -23,10 +23,10 @@ namespace Explore::Plugins {
 	bool ExplorePlugin_Init(API& explore, Plugin& plugin) {
 		explore.Log(DEBUG, std::format("{} - Init", PLUGIN_NAME));
 		
-		plugin.StartFrame = { StartFrame, 0 };
-		plugin.EndFrame = { EndFrame, 0 };
-		plugin.BeforeStep = { BeforeStep, 0 };
-		plugin.AfterStep = { AfterStep, 0 };
+		plugin.StartFrame = { StartFrame, 4 };
+		plugin.EndFrame = { EndFrame, 4 };
+		plugin.BeforeStep = { BeforeStep, 4 };
+		plugin.AfterStep = { AfterStep, 4 };
 		plugin.Cleanup = Cleanup;
 
 		return true;

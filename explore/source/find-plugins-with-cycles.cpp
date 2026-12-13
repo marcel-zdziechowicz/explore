@@ -6,7 +6,6 @@
 namespace Explore {
 	std::unordered_set<Plugin*> FindPluginsWithCycles(State& state, DependencyGraph& graph) {
 		std::unordered_map<std::int32_t, std::vector<Vertex>> cycles = {};
-		std::unordered_set<Plugin*> self_dependent_plugins = {};
 		std::unordered_set<Plugin*> visited = {};
 		auto num_vertices = boost::num_vertices(graph);
 		std::vector<std::int32_t> components(num_vertices);
@@ -41,19 +40,6 @@ namespace Explore {
 				visited.insert(plugins_to_unload.begin(), plugins_to_unload.end());
 			}
 		}
-
-		for (auto plugin: self_dependent_plugins) {
-			auto [begin, end] = boost::vertices(graph);
-			for (auto it = begin; it != end; it++) {
-				auto another_plugin = graph[*it];
-				if (plugin == another_plugin) {
-					boost::remove_edge(*it, *it, graph);
-					break;
-				}
-			}
-		}
-
-		FixDependencyGraphIndices(graph);
 
 		return visited;
 	}

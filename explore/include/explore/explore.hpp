@@ -223,7 +223,13 @@ namespace Explore {
 		try {
 			state.active_source = plugin.name;
 			if (not func(*state.api, std::forward<Args>(args)...)) {
-				// TODO: Log and TerminatePlugin
+				// NOTE: I think handling failed plugin must be moved to InvokeAll
+				// NOTE: The engine must continue invoking functions without repeating
+				// already executed functions.
+				// TODO: Make dependency graph
+				// TODO: Find dependent plugins
+				// TODO: Unload dependent plugins
+				// TODO: Populate and sort extension point vectors again
 			}
 		} catch (const std::exception& error) {
 			// TODO: Log and TerminatePlugin
