@@ -218,38 +218,109 @@ namespace Explore {
 		return symbol_ptr;
 	}
 
-	template<typename Func, typename... Args>
-	inline void CallPlugin(State& state, Plugin& plugin, Func func, Args&&... args) {
-		try {
-			state.active_source = plugin.name;
-			if (not func(*state.api, std::forward<Args>(args)...)) {
-				// NOTE: I think handling failed plugin must be moved to InvokeAll
-				// NOTE: The engine must continue invoking functions without repeating
-				// already executed functions.
-				// TODO: Make dependency graph
-				// TODO: Find dependent plugins
-				// TODO: Unload dependent plugins
-				// TODO: Populate and sort extension point vectors again
-			}
-		} catch (const std::exception& error) {
-			// TODO: Log and TerminatePlugin
-		} catch (...) {
-			// TODO: Log and TerminatePlugin
-		}
-		state.active_source = state.source;
-		return;
-	}
-
 	template<auto Field, typename... Args>
 	inline void InvokeAll(State& state, Args&&... args) {
-		std::ranges::for_each(state.*Field, [&](auto& func){
-			CallPlugin(state, *func.second, func.first, std::forward<Args>(args)...);
-		});
+		auto& funcs_vec = state.*Field;
+		std::unordered_set<decltype(funcs_vec[0].first)> already_called = {};
+		for (auto it = funcs_vec.begin(); it != funcs_vec.end(); it++) {
+			auto& [func, plugin] = *it;
+			try {
+				already_called.insert(func);
+				state.active_source = plugin->name;
+				if (not func(*state.api, std::forward<Args>(args)...)) {
+					state.active_source = state.source;
+					Log(state, ERROR, std::format("Plugin '{}' failed.", plugin->name));
+					auto [graph, map] = MakeDependencyGraph(state.plugins);
+
+					auto vertex = [&]() -> Vertex {
+						for (auto [it, end] = boost::vertices(graph); it != end; it++) {
+							if (graph[*it] == plugin) {
+								return *it;
+							}
+						}
+						return {};
+					}();
+
+					if (vertex == Vertex{}) {
+						// TODO: Figure out what to do
+						exit(EXIT_FAILURE);
+					}
+
+					auto to_unload = FindDependentPlugins(state, graph, vertex);
+					UnloadPlugins(state, graph, map, to_unload);
+
+					for (auto it2 = funcs_vec.begin(); it2 != funcs_vec.end(); ++it2) {
+						if (already_called.find(it2->first) != already_called.end()) {
+							it = it2;
+						}
+					}
+				}
+				state.active_source = state.source;
+			} catch (const std::exception& error) {
+				state.active_source = state.source;
+				Log(state, ERROR, std::format("Exception caught from plugin '{}': {}", plugin->name, error.what()));
+				auto [graph, map] = MakeDependencyGraph(state.plugins);
+
+				auto vertex = [&]() -> Vertex {
+					for (auto [it, end] = boost::vertices(graph); it != end; it++) {
+						if (graph[*it] == plugin) {
+							return *it;
+						}
+					}
+					return {};
+				}();
+
+				if (vertex == Vertex{}) {
+					// TODO: Figure out what to do
+					exit(EXIT_FAILURE);
+				}
+
+				auto to_unload = FindDependentPlugins(state, graph, vertex);
+				UnloadPlugins(state, graph, map, to_unload);
+
+				for (auto it2 = funcs_vec.begin(); it2 != funcs_vec.end(); ++it2) {
+					if (already_called.find(it2->first) != already_called.end()) {
+						it = it2;
+					}
+				}
+			} catch (...) {
+				state.active_source = state.source;
+				Log(state, ERROR, std::format("Unknown exception caught from plugin '{}'.", plugin->name));
+				auto [graph, map] = MakeDependencyGraph(state.plugins);
+				auto to_unload = FindDependentPlugins(state, graph, map[std::string(plugin->name)]);
+				UnloadPlugins(state, graph, map, to_unload);
+
+				for (auto it2 = funcs_vec.begin(); it2 != funcs_vec.end(); ++it2) {
+					if (already_called.find(it2->first) != already_called.end()) {
+						it = it2;
+					}
+				}
+			}
+		}
+	}
+
+	template<auto Funcs>
+	void RemoveFunctionsOfPlugins(State& state, const std::unordered_set<Plugin*>& plugins) {
+		auto& funcs = state.*Funcs;
+		for (auto func_it = funcs.begin(); func_it != funcs.end();) {
+			auto plugin_it = plugins.begin();
+
+			for (; plugin_it != plugins.end(); ++plugin_it) {
+				if (func_it->second == *plugin_it) {
+					func_it = funcs.erase(func_it);
+					break;
+				}
+			}
+
+			if (plugin_it == plugins.end()) {
+				++func_it;
+			}
+		}
 	}
 
 	template<auto StateField, auto PluginField>
 	void SortExtensionPoint(State& state) {
-		// EXAMPLE: Explore::SortExtensionPoint<&State::before_step_funcs, &Plugin::BeforeStep>(state);
+		// EXAMPLE: SortExtensionPoint<&State::before_step_funcs, &Plugin::BeforeStep>(state);
 		std::ranges::sort(state.*StateField, std::ranges::greater{}, [](const auto& func_pair) {
 			auto plugin = func_pair.second;
 			auto priority = (plugin->*PluginField).second;

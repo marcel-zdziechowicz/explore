@@ -49,7 +49,7 @@ namespace Explore::Plugins {
 
 	bool AfterStep(API& explore) {
 		explore.Log(DEBUG, std::format("{} - AfterStep", PLUGIN_NAME));
-		return true;
+		return false;
 	}
 
 	bool Cleanup(API& explore) {

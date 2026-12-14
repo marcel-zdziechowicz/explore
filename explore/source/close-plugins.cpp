@@ -17,8 +17,8 @@ namespace Explore {
 	}
 
 	void ClosePlugins(State& state) {
-		for (auto& plugin: state.plugins) {
-			ClosePlugin(state, plugin);
+		for (auto it = state.plugins.rbegin(); it != state.plugins.rend(); ++it) {
+			ClosePlugin(state, *it);
 		}
 	}
 }
