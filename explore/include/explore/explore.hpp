@@ -34,10 +34,12 @@ namespace Explore {
 	using Path = std::filesystem::path;
 	using Handle = void*;
 
-	using DependencyGraph = boost::directed_graph<Plugin*>;
-	using ReverseDependencyGraph = boost::reverse_graph<DependencyGraph>;
+	using PluginsMap = std::unordered_map<std::string_view, Plugin>;
+	using OrderedPlugins = std::vector<std::string_view>;
+	using PluginNames = std::unordered_set<std::string_view>;
+	using DependencyGraph = boost::directed_graph<std::string_view>;
 	using Vertex = DependencyGraph::vertex_descriptor;
-	using DependencyMap = std::unordered_map<std::string, Vertex>;
+	using DependencyMap = std::unordered_map<std::string_view, Vertex>;
 
 	template <typename Func>
 	using FuncPair = std::pair<Func*, Plugin*>;
@@ -180,11 +182,21 @@ namespace Explore {
 	 *
 	 * @return DependencyGraph and DependencyMap.
 	 */
-	std::pair<DependencyGraph, DependencyMap> MakeDependencyGraph(std::vector<Plugin>& plugins);
+	std::pair<DependencyGraph, DependencyMap>
+	MakeDependencyGraph(State& state, std::unordered_map<std::string_view, Plugin>& plugins);
 
-	std::unordered_set<Plugin*> FindPluginsWithMissingDependencies (State& state, DependencyGraph& graph);
+	std::unordered_set<std::string_view>
+	FindPluginsWithMissingDependencies(State& state, const std::unordered_map<std::string_view, Plugin>& plugins, DependencyGraph& graph);
+
 	std::unordered_set<Plugin*> FindPluginsWithCycles(State& state, DependencyGraph& graph);
-	void UnloadPlugins(State& state, DependencyGraph& graph, DependencyMap& map, std::unordered_set<Plugin*>& plugins);
+
+	void UnloadPlugins(
+		State& state,
+		DependencyGraph& graph,
+		PluginsMap& plugins,
+		OrderedPlugins& order,
+		PluginNames& unload
+	);
 
 	/**
 	 * @brief Sorts dependency graph and returns ordered collection of plugins.
@@ -297,19 +309,18 @@ namespace Explore {
 	}
 
 	template<auto Funcs>
-	void RemoveFunctionsOfPlugins(State& state, const std::unordered_set<Plugin*>& plugins) {
+	void RemoveFunctionsOfPlugins(State& state, const PluginNames& names) {
 		auto& funcs = state.*Funcs;
 		for (auto func_it = funcs.begin(); func_it != funcs.end();) {
-			auto plugin_it = plugins.begin();
-
-			for (; plugin_it != plugins.end(); ++plugin_it) {
-				if (func_it->second == *plugin_it) {
+			auto name_it = names.begin();
+			for (; name_it != names.end(); ++name_it) {
+				if (func_it->second == *name_it) {
 					func_it = funcs.erase(func_it);
 					break;
 				}
 			}
 
-			if (plugin_it == plugins.end()) {
+			if (name_it == names.end()) {
 				++func_it;
 			}
 		}
@@ -343,7 +354,7 @@ namespace Explore {
 		Visitor(State& state, std::unordered_set<Plugin*>& visited)
 			: mVisited(visited), mState(state) {}
 
-		void discover_vertex(Vertex vertex, const ReverseDependencyGraph& graph) const {
+		void discover_vertex(Vertex vertex, const DependencyGraph& graph) const {
 			// TODO: Log that this plugin will be closed and tell who's fault is this
 			// NOTE: In the reverse graph out_edges point dependants
 			// And in_edges point dependencies. And vertex is called when

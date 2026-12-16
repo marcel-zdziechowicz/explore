@@ -1,53 +1,38 @@
 #include "explore/explore.hpp"
 
 namespace Explore {
-	std::pair<DependencyGraph, DependencyMap> MakeDependencyGraph(std::vector<Plugin>& plugins) {
+	std::pair<DependencyGraph, DependencyMap>
+	MakeDependencyGraph(State& state, std::unordered_map<std::string_view, Plugin>& plugins) {
 		DependencyGraph graph = {};
 		DependencyMap map = {};
 
-		for (auto& plugin: plugins) {
-			auto name = std::string(plugin.name);
-
+		for (auto& [name, plugin]: plugins) {
 			if (map.contains(name)) {
 				auto vertex = map[name];
-				graph[vertex] = &plugin;
+				graph[vertex] = name;
 			} else {
-				auto vertex = graph.add_vertex(&plugin);
+				auto vertex = graph.add_vertex(name);
 				map[name] = vertex;
 			}
-
+			
 			for (auto it = plugin.dependencies.begin(); it != plugin.dependencies.end();) {
-				auto dependency = std::string(*it);
-
+				auto& dependency = *it;
 				if (dependency == name) {
-					// TODO: Log(state, WARNING, std::format(
-					// 	"Plugin '{}' declares itself as its dependency",
-					// 	plugin->name
-					// ));
-					plugin.dependencies.erase(it);
+					Log(state, WARNING, std::format(
+						"Plugin '{}' declares itself as its dependency", name
+					));
+					it = plugin.dependencies.erase(it);
 					continue;
 				}
 
 				if (not map.contains(dependency)) {
-					auto vertex = graph.add_vertex(nullptr);
+					auto vertex = graph.add_vertex(dependency);
 					map[dependency] = vertex;
 				}
 
-				it++;
-			}
-		}
+				graph.add_edge(map[dependency], map[name]);
 
-		for (const auto& [plugin_name, plugin_vertex]: map) {
-			auto plugin = graph[plugin_vertex];
-
-			if (plugin == nullptr) {
-				continue;
-			}
-
-			for (const auto& dependency: plugin->dependencies) {
-				auto dependency_name = std::string(dependency);
-				auto dependency_vertex = map[dependency_name];
-				graph.add_edge(dependency_vertex, plugin_vertex);
+				++it;
 			}
 		}
 		

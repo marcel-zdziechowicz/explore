@@ -7,15 +7,10 @@
 #include <explore/explore.hpp>
 
 struct VertexWriter {
-	const boost::directed_graph<Explore::Plugin*>& graph;
+	const Explore::DependencyGraph& graph;
 
-	using explore_graph = boost::directed_graph<Explore::Plugin*>;
-	using explore_vertex_t = explore_graph::vertex_descriptor;
-
-	void operator()(std::ostream& out, explore_vertex_t vertex) const {
-		if (graph[vertex] != nullptr) {
-			out << "[label=\"" << graph[vertex]->name << "\"]";
-		}
+	void operator()(std::ostream& out, Explore::Vertex vertex) const {
+		out << "[label=\"" << graph[vertex] << "\"]";
 	}
 };
 
@@ -44,32 +39,37 @@ int main(int argc, char** argv) {
 	state.config = config.value();
 	state.simulation_paths = Explore::FindAddonPaths("simulation");
 	state.plugin_paths = Explore::FindAddonPaths("plugin");
-	state.plugins = Explore::BuildAndLoadPlugins(state);
 
+	auto plugins = Explore::BuildAndLoadPlugins(state);
 	{
-		auto begin = state.plugins.begin();
-		auto end = state.plugins.end();
+		auto begin = plugins.begin();
+		auto end = plugins.end();
 		for (auto it = begin; it != end;) {
 			if (not Explore::LoadSymbols(state, *it)) {
-				it = state.plugins.erase(it);
+				it = plugins.erase(it);
 			} else {
-				it++;
+				++it;
 			}
 		}
 	}
 
-	constexpr bool visualize = true;
-	{
-		auto [graph, map] = Explore::MakeDependencyGraph(state.plugins);
+	std::unordered_map<std::string_view, Explore::Plugin> plugins_map = {};
+	for (auto it = plugins.begin(); it != plugins.end(); ++it) {
+		plugins_map[it->name] = *it;
+	}
 
+	// NOTE: I've check this far...
+	constexpr bool visualize = true;
+	auto [graph, map] = Explore::MakeDependencyGraph(state, plugins_map);
+	{
 		if constexpr (visualize) {
 			std::ofstream file("original_plugins.dot");
 			boost::write_graphviz(file, graph, VertexWriter{graph});
 			std::system("dot -Tsvg original_plugins.dot -o original_plugins.svg");
 		}
 
-		auto plugins_to_unload = Explore::FindPluginsWithMissingDependencies(state, graph);
-		Explore::UnloadPlugins(state, graph, map, plugins_to_unload);
+		auto plugins_to_unload = Explore::FindPluginsWithMissingDependencies(state, plugins_map, graph);
+		Explore::UnloadPlugins(state, graph, map, plugins_map, plugins_to_unload);
 
 		if constexpr (visualize) {
 			std::ofstream file("no_missing_plugins.dot");
