@@ -1,4 +1,5 @@
 #include "explore/explore.hpp"
+#include <iterator>
 
 namespace Explore {
 	void UnloadPlugins(State& state, DependencyGraph& graph, DependencyMap& map, std::unordered_set<Plugin*>& plugins) {
@@ -7,28 +8,41 @@ namespace Explore {
 		RemoveFunctionsOfPlugins<&State::before_step_funcs>(state, plugins);
 		RemoveFunctionsOfPlugins<&State::after_step_funcs>(state, plugins);
 
-		// TODO: Erase plugin
-		for (auto it = state.plugins.rbegin(); it != state.plugins.rend(); ++it) {
+		for (auto it = state.plugins.rbegin(); it != state.plugins.rend();) {
+			bool erased = false;
 			for (auto& plugin: plugins) {
 				if (&(*it) != plugin) {
 					continue;
 				}
 
 				auto [begin, end] = boost::vertices(graph);
-				for (auto it = begin; it != end; it++) {
-					if (graph[*it] == plugin) {
-						boost::clear_vertex(*it, graph);
-						boost::remove_vertex(*it, graph);
-						if (plugin != nullptr) {
-							auto name = std::string(plugin->name);
-							map.erase(name);
-							ClosePlugin(state, *plugin);
-						}
-						break;
+				for (auto it2 = begin; it2 != end; it2++) {
+					if (graph[*it2] != plugin) {
+						continue;
 					}
+
+					boost::clear_vertex(*it2, graph);
+					boost::remove_vertex(*it2, graph);
+
+					if (plugin != nullptr) {
+						auto name = std::string(plugin->name);
+						map.erase(name);
+						ClosePlugin(state, *plugin);
+					}
+
+					// TODO: Switch to normal iterator based for-loop
+					// and `plugins.erase(plugin);`
+					auto next = state.plugins.erase(std::next(it).base());
+					it = std::make_reverse_iterator(next);
+					erased = true;
+					break;
 				}
 
 				break;
+			}
+			
+			if (erased == false) {
+				it++;
 			}
 		}
 

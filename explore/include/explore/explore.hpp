@@ -218,85 +218,82 @@ namespace Explore {
 		return symbol_ptr;
 	}
 
+	template<typename Func, typename...Args>
+	inline bool CallPlugin(State& state, Plugin& plugin, Func func, Args&&...args) {
+		try {
+			state.active_source = plugin.name;
+			if (not func(*state.api, std::forward<Args>(args)...)) {
+				state.active_source = state.source;
+				Log(state, ERROR, std::format("Plugin '{}' failed.", plugin.name));
+				return false;
+			}
+			state.active_source = state.source;
+		} catch (const std::exception& error) {
+			state.active_source = state.source;
+			Log(state, ERROR, std::format(
+				"Exception caught from plugin '{}': {}",
+				plugin.name, error.what()
+			));
+			return false;
+		} catch (...) {
+			state.active_source = state.source;
+			Log(state, ERROR, std::format(
+				"Unknown exception caught from plugin '{}'.",
+				plugin.name
+			));
+			return false;
+		}
+		return true;
+	}
+
 	template<auto Field, typename... Args>
-	inline void InvokeAll(State& state, Args&&... args) {
+	inline bool InvokeAll(State& state, Args&&... args) {
 		auto& funcs_vec = state.*Field;
+
+		if (funcs_vec.empty()) {
+			return false;
+		}
+
 		std::unordered_set<decltype(funcs_vec[0].first)> already_called = {};
 		for (auto it = funcs_vec.begin(); it != funcs_vec.end(); it++) {
-			auto& [func, plugin] = *it;
-			try {
-				already_called.insert(func);
-				state.active_source = plugin->name;
-				if (not func(*state.api, std::forward<Args>(args)...)) {
-					state.active_source = state.source;
-					Log(state, ERROR, std::format("Plugin '{}' failed.", plugin->name));
-					auto [graph, map] = MakeDependencyGraph(state.plugins);
+			auto& [func, plugin_ptr] = *it;
+			already_called.insert(func);
 
-					auto vertex = [&]() -> Vertex {
-						for (auto [it, end] = boost::vertices(graph); it != end; it++) {
-							if (graph[*it] == plugin) {
-								return *it;
-							}
-						}
-						return {};
-					}();
+			bool succeeded = CallPlugin(
+				state, *plugin_ptr, func,
+				std::forward<Args>(args)...
+			);
 
-					if (vertex == Vertex{}) {
-						// TODO: Figure out what to do
-						exit(EXIT_FAILURE);
-					}
+			if (succeeded) {
+				continue;
+			}
 
-					auto to_unload = FindDependentPlugins(state, graph, vertex);
-					UnloadPlugins(state, graph, map, to_unload);
+			auto [graph, map] = MakeDependencyGraph(state.plugins);
 
-					for (auto it2 = funcs_vec.begin(); it2 != funcs_vec.end(); ++it2) {
-						if (already_called.find(it2->first) != already_called.end()) {
-							it = it2;
-						}
+			auto vertex = [&]() -> Vertex {
+				for (auto [it, end] = boost::vertices(graph); it != end; ++it) {
+					if (graph[*it] == plugin_ptr) {
+						return *it;
 					}
 				}
-				state.active_source = state.source;
-			} catch (const std::exception& error) {
-				state.active_source = state.source;
-				Log(state, ERROR, std::format("Exception caught from plugin '{}': {}", plugin->name, error.what()));
-				auto [graph, map] = MakeDependencyGraph(state.plugins);
+				return {};
+			}();
 
-				auto vertex = [&]() -> Vertex {
-					for (auto [it, end] = boost::vertices(graph); it != end; it++) {
-						if (graph[*it] == plugin) {
-							return *it;
-						}
-					}
-					return {};
-				}();
+			auto to_unload = FindDependentPlugins(state, graph, vertex);
+			UnloadPlugins(state, graph, map, to_unload);
 
-				if (vertex == Vertex{}) {
-					// TODO: Figure out what to do
-					exit(EXIT_FAILURE);
-				}
+			if (funcs_vec.empty()) {
+				break;
+			}
 
-				auto to_unload = FindDependentPlugins(state, graph, vertex);
-				UnloadPlugins(state, graph, map, to_unload);
-
-				for (auto it2 = funcs_vec.begin(); it2 != funcs_vec.end(); ++it2) {
-					if (already_called.find(it2->first) != already_called.end()) {
-						it = it2;
-					}
-				}
-			} catch (...) {
-				state.active_source = state.source;
-				Log(state, ERROR, std::format("Unknown exception caught from plugin '{}'.", plugin->name));
-				auto [graph, map] = MakeDependencyGraph(state.plugins);
-				auto to_unload = FindDependentPlugins(state, graph, map[std::string(plugin->name)]);
-				UnloadPlugins(state, graph, map, to_unload);
-
-				for (auto it2 = funcs_vec.begin(); it2 != funcs_vec.end(); ++it2) {
-					if (already_called.find(it2->first) != already_called.end()) {
-						it = it2;
-					}
+			for (auto it2 = funcs_vec.begin(); it2 != funcs_vec.end(); ++it2) {
+				if (already_called.find(it2->first) != already_called.end()) {
+					it = it2;
 				}
 			}
 		}
+
+		return true;
 	}
 
 	template<auto Funcs>

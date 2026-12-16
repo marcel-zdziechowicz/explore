@@ -78,6 +78,10 @@ int main(int argc, char** argv) {
 		std::system("dot -Tsvg no_missing_plugins.dot -o no_missing_plugins.svg");
 	}
 
+	// NOTE: Running explore reveal that wrong cycles are detected.
+	// Which means that graph, map or plugins vector are broken here
+	// already. The corruption might only deepen from here.
+	
 	{
 		auto plugins_to_unload = Explore::FindPluginsWithCycles(state, graph);
 		UnloadPlugins(state, graph, map, plugins_to_unload);
