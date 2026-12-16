@@ -1,18 +1,8 @@
 digraph G {
-0[label="Plugin P"];
-1[label="Plugin Q"];
-2[label="Plugin Y"];
-3[label="Plugin V"];
-4[label="Plugin W"];
-5[label="Plugin A"];
-6[label="Plugin B"];
-7[label="Plugin C"];
-8[label="Plugin D"];
-9[label="Plugin E"];
-9->7 ;
-8->6 ;
-6->5 ;
-7->5 ;
-4->3 ;
-1->0 ;
+0[label="Plugin N"];
+1[label="Plugin M"];
+2[label="Plugin L"];
+3[label="Plugin D"];
+1->2 ;
+0->1 ;
 }

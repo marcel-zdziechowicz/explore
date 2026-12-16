@@ -1,12 +1,11 @@
 #include <cstdlib>
 #include <tuple>
-#include <print>
 
 #include <boost/graph/reverse_graph.hpp>
 
 #include "explore/explore.hpp"
 
-namespace {
+namespace Explore {
 	using namespace Explore;
 
 	std::vector<Plugin> HandlePluginThatFailedInit(State& state, DependencyGraph& graph, DependencyMap& map, Plugin& plugin) {
@@ -24,6 +23,7 @@ namespace {
 
 		if (vertex == Vertex{}) {
 			// TODO: Figure out what to do
+			Log(state, ERROR, "Kurwa, to się miało nie wydarzyć!");
 			exit(EXIT_FAILURE);
 		}
 

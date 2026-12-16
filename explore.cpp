@@ -58,50 +58,49 @@ int main(int argc, char** argv) {
 		}
 	}
 
-	auto [graph, map] = Explore::MakeDependencyGraph(state.plugins);
-
 	constexpr bool visualize = true;
-	if constexpr (visualize) {
-		std::ofstream file("original_plugins.dot");
-		boost::write_graphviz(file, graph, VertexWriter{graph});
-		std::system("dot -Tsvg original_plugins.dot -o original_plugins.svg");
-	}
-
 	{
+		auto [graph, map] = Explore::MakeDependencyGraph(state.plugins);
+
+		if constexpr (visualize) {
+			std::ofstream file("original_plugins.dot");
+			boost::write_graphviz(file, graph, VertexWriter{graph});
+			std::system("dot -Tsvg original_plugins.dot -o original_plugins.svg");
+		}
+
 		auto plugins_to_unload = Explore::FindPluginsWithMissingDependencies(state, graph);
 		Explore::UnloadPlugins(state, graph, map, plugins_to_unload);
-	}
 
-	if constexpr (visualize) {
-		std::ofstream file("no_missing_plugins.dot");
-		boost::write_graphviz(file, graph, VertexWriter{graph});
-		std::system("dot -Tsvg no_missing_plugins.dot -o no_missing_plugins.svg");
+		if constexpr (visualize) {
+			std::ofstream file("no_missing_plugins.dot");
+			boost::write_graphviz(file, graph, VertexWriter{graph});
+			std::system("dot -Tsvg no_missing_plugins.dot -o no_missing_plugins.svg");
+		}
 	}
-
-	// NOTE: Running explore reveal that wrong cycles are detected.
-	// Which means that graph, map or plugins vector are broken here
-	// already. The corruption might only deepen from here.
 	
 	{
+		auto [graph, map] = Explore::MakeDependencyGraph(state.plugins);
 		auto plugins_to_unload = Explore::FindPluginsWithCycles(state, graph);
 		UnloadPlugins(state, graph, map, plugins_to_unload);
+		state.plugins = Explore::SortDependencyGraph(state, graph);
+
+		if constexpr (visualize) {
+			std::ofstream file("no_cycles.dot");
+			boost::write_graphviz(file, graph, VertexWriter{graph});
+			std::system("dot -Tsvg no_cycles.dot -o no_cycles.svg");
+		}
 	}
 
-	state.plugins = Explore::SortDependencyGraph(state, graph);
-	std::tie(graph, map) = Explore::MakeDependencyGraph(state.plugins);
-
-	if constexpr (visualize) {
-		std::ofstream file("no_cycles.dot");
-		boost::write_graphviz(file, graph, VertexWriter{graph});
-		std::system("dot -Tsvg no_cycles.dot -o no_cycles.svg");
-	}
-
-	Explore::InitializePlugins(state, graph, map, state.plugins);
-	
-	if constexpr (visualize) {
-		std::ofstream file("initialized_plugins.dot");
-		boost::write_graphviz(file, graph, VertexWriter{graph});
-		std::system("dot -Tsvg initialized_plugins.dot -o initialized_plugins.svg");
+	{
+		auto [graph, map] = Explore::MakeDependencyGraph(state.plugins);
+		state.plugins = Explore::SortDependencyGraph(state, graph);
+		Explore::InitializePlugins(state, graph, map, state.plugins);
+		
+		if constexpr (visualize) {
+			std::ofstream file("initialized_plugins.dot");
+			boost::write_graphviz(file, graph, VertexWriter{graph});
+			std::system("dot -Tsvg initialized_plugins.dot -o initialized_plugins.svg");
+		}
 	}
 
 	using Explore::State;

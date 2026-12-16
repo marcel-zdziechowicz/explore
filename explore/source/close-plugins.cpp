@@ -8,10 +8,15 @@ namespace Explore {
 
 		dlerror();
 		dlclose(plugin.handle);
+
+		plugin.handle = {};
+		plugin.name = {};
+		plugin.dependencies = {};
+
 		auto error = dlerror();
 
 		if (error != nullptr) {
-			Explore::Log(state, Explore::ERROR,
+			Explore::Log(state, ERROR,
 				std::format("Failed to close plugin: {}", error));
 		}
 	}

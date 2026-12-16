@@ -1,3 +1,5 @@
+#include <ranges>
+
 #include <boost/graph/topological_sort.hpp>
 
 #include "explore/explore.hpp"
@@ -14,7 +16,7 @@ namespace Explore {
 			order.clear();
 		}
 
-		for (auto& vertex: order) {
+		for (auto& vertex: order | std::views::reverse) {
 			auto plugin = graph[vertex];
 
 			if (plugin == nullptr) {

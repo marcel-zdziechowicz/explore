@@ -24,6 +24,9 @@ namespace Explore {
 					boost::clear_vertex(*it2, graph);
 					boost::remove_vertex(*it2, graph);
 
+					// TODO: Instead of holding pointers to plugins in the graph
+					// vertices keep plugin names and carefully manage the dependency map.
+
 					if (plugin != nullptr) {
 						auto name = std::string(plugin->name);
 						map.erase(name);
@@ -31,7 +34,8 @@ namespace Explore {
 					}
 
 					// TODO: Switch to normal iterator based for-loop
-					// and `plugins.erase(plugin);`
+					// for `plugins` and `plugins.erase(plugin);`
+
 					auto next = state.plugins.erase(std::next(it).base());
 					it = std::make_reverse_iterator(next);
 					erased = true;
