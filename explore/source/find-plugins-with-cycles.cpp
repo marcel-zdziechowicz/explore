@@ -4,11 +4,11 @@
 #include "explore/explore.hpp"
 
 namespace Explore {
-	std::unordered_set<Plugin*> FindPluginsWithCycles(State& state, DependencyGraph& graph) {
+	PluginNames FindPluginsWithCycles(State& state, DependencyGraph& graph) {
 		std::unordered_map<std::int32_t, std::vector<Vertex>> cycles = {};
-		std::unordered_set<Plugin*> visited = {};
 		auto num_vertices = boost::num_vertices(graph);
 		std::vector<std::int32_t> components(num_vertices);
+		PluginNames visited = {};
 
 		boost::strong_components(graph,
 			boost::make_iterator_property_map(
@@ -29,7 +29,7 @@ namespace Explore {
 
 			std::string message = "Cycle detected. Plugins involved:\n";
 			for (auto vertex: vertices) {
-				auto plugin_name = graph[vertex]->name;
+				auto plugin_name = graph[vertex];
 				message += std::format("\t==> {}\n", plugin_name);
 			}
 			message.pop_back();

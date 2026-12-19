@@ -2,7 +2,7 @@
 
 namespace Explore {
 	std::pair<DependencyGraph, DependencyMap>
-	MakeDependencyGraph(State& state, std::unordered_map<std::string_view, Plugin>& plugins) {
+	MakeDependencyGraph(State& state, PluginsMap& plugins) {
 		DependencyGraph graph = {};
 		DependencyMap map = {};
 

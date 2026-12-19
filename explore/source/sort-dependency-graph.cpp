@@ -5,9 +5,9 @@
 #include "explore/explore.hpp"
 
 namespace Explore {
-	std::vector<Plugin> SortDependencyGraph(State& state, DependencyGraph& graph) {
+	OrderedPlugins SortDependencyGraph(State& state, DependencyGraph& graph) {
 		std::vector<Vertex> order = {};
-		std::vector<Plugin> sorted_plugins = {};
+		OrderedPlugins sorted_plugins = {};
 
 		try {
 			boost::topological_sort(graph, std::back_inserter(order));
@@ -18,12 +18,7 @@ namespace Explore {
 
 		for (auto& vertex: order | std::views::reverse) {
 			auto plugin = graph[vertex];
-
-			if (plugin == nullptr) {
-				continue;
-			}
-
-			sorted_plugins.push_back(*plugin);
+			sorted_plugins.push_back(plugin);
 		}
 
 		return sorted_plugins;

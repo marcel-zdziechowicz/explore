@@ -1,4 +1,4 @@
-#include <cstdlib>
+#include <boost/graph/named_function_params.hpp>
 #include <tuple>
 
 #include <boost/graph/reverse_graph.hpp>
@@ -6,75 +6,45 @@
 #include "explore/explore.hpp"
 
 namespace Explore {
-	using namespace Explore;
+	void InitializePlugins(
+		State& state, DependencyGraph& graph,
+		OrderedPlugins& order, PluginsMap& plugins
+	) {
+		PluginNames already_called = {};
+		for (auto it = order.begin(); it != order.end();) {
+			auto& plugin = plugins[*it];
+			already_called.insert(plugin.name);
+			auto succeeded = plugin.Init(*state.api, plugin);
+			if (succeeded) {
+				++it;
+				continue;
+			}
 
-	std::vector<Plugin> HandlePluginThatFailedInit(State& state, DependencyGraph& graph, DependencyMap& map, Plugin& plugin) {
-		std::unordered_set<Plugin*> visited = {};
-		std::string plugin_name(plugin.name);
+			auto vertex = [&]() -> Vertex {
+				auto [it, end] = boost::vertices(graph);
+				for (; it != end; it++) {
+					if (graph[*it] == plugin.name) {
+						return *it;
+					}
+				}
+				return {};
+			}();
 
-		auto vertex = [&]() -> Vertex {
-			for (auto [it, end] = boost::vertices(graph); it != end; it++) {
-				if (graph[*it] == &plugin) {
-					return *it;
+			auto unload = FindDependentPlugins(state, graph, vertex);
+			UnloadPlugins(state, graph, plugins, order, unload);
+
+			if (order.empty()) {
+				break;
+			}
+
+			for (auto new_it = order.begin(); new_it != order.end(); ++new_it) {
+				if (already_called.find(*new_it) != already_called.end()) {
+					it = new_it;
+					++it;
+				} else {
+					it = order.begin();
 				}
 			}
-			return {};
-		}();
-
-		if (vertex == Vertex{}) {
-			// TODO: Figure out what to do
-			Log(state, ERROR, "Kurwa, to się miało nie wydarzyć!");
-			exit(EXIT_FAILURE);
-		}
-
-		// auto plugins_to_unload = FindDependentPlugins(state, graph, map[plugin_name]);
-		auto plugins_to_unload = FindDependentPlugins(state, graph, vertex);
-		visited.insert(plugins_to_unload.begin(), plugins_to_unload.end());
-
-		// TODO: The plugins must be unloaded in the correct order
-		UnloadPlugins(state, graph, map, visited);
-		auto sorted_plugins = SortDependencyGraph(state, graph);
-		std::tie(graph, map) = Explore::MakeDependencyGraph(sorted_plugins);
-		return sorted_plugins;
-	}
-}
-
-namespace Explore {
-	void InitializePlugins(State& state, DependencyGraph& graph, DependencyMap& map, std::vector<Plugin>& plugins) {
-		for (auto& plugin: plugins) {
-			try {
-				state.active_source = plugin.name;
-				if (not plugin.Init(*state.api, plugin)) {
-					state.active_source = state.source;
-					Log(state, ERROR, std::format(
-						"Failed to initialize plugin '{}'", plugin.name
-					));
-
-					plugins = HandlePluginThatFailedInit(state, graph, map, plugin);
-					InitializePlugins(state, graph, map, plugins);
-					return;
-				}
-			} catch (const std::exception& error) {
-				state.active_source = state.source;
-				Log(state, ERROR, std::format(
-					"Exception caught from plugin '{}': {}",
-					plugin.name, error.what())
-				);
-
-				plugins = HandlePluginThatFailedInit(state, graph, map, plugin);
-				InitializePlugins(state, graph, map, plugins);
-				return;
-			} catch (...) {
-				state.active_source = state.source;
-				Log(state, ERROR, std::format(
-					"Unknown exception caught from plugin '{}'", plugin.name
-				));
-
-				plugins = HandlePluginThatFailedInit(state, graph, map, plugin);
-				InitializePlugins(state, graph, map, plugins);
-				return;
-			}
-			state.active_source = state.source;
 		}
 	}
 }

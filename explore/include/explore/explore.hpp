@@ -42,7 +42,7 @@ namespace Explore {
 	using DependencyMap = std::unordered_map<std::string_view, Vertex>;
 
 	template <typename Func>
-	using FuncPair = std::pair<Func*, Plugin*>;
+	using FuncPair = std::pair<Func*, std::string_view>;
 
 	template<typename Func>
 	using FuncsVector = std::vector<FuncPair<Func>>;
@@ -156,7 +156,7 @@ namespace Explore {
 	std::optional<Addon> BuildAndLoadAddon (State& state, const char* addon, const Path& path);
 
 	std::vector<Plugin> BuildAndLoadPlugins(State& state);
-	void InitializePlugins(State& state, DependencyGraph& graph, DependencyMap& map, std::vector<Plugin>& plugins);
+	void InitializePlugins(State& state, DependencyGraph& graph, OrderedPlugins& order, PluginsMap& plugins);
 	std::optional<Simulation> BuildAndLoadSimulation(State& state, const Path& path);
 
 	void ClosePlugin(State& state, Plugin& plugin);
@@ -182,13 +182,13 @@ namespace Explore {
 	 *
 	 * @return DependencyGraph and DependencyMap.
 	 */
-	std::pair<DependencyGraph, DependencyMap>
-	MakeDependencyGraph(State& state, std::unordered_map<std::string_view, Plugin>& plugins);
+	std::pair<DependencyGraph, DependencyMap> MakeDependencyGraph
+	(State& state, PluginsMap& plugins);
 
-	std::unordered_set<std::string_view>
-	FindPluginsWithMissingDependencies(State& state, const std::unordered_map<std::string_view, Plugin>& plugins, DependencyGraph& graph);
+	PluginNames FindPluginsWithMissingDependencies
+	(State& state, const PluginsMap& plugins, DependencyGraph& graph);
 
-	std::unordered_set<Plugin*> FindPluginsWithCycles(State& state, DependencyGraph& graph);
+	PluginNames FindPluginsWithCycles(State& state, DependencyGraph& graph);
 
 	void UnloadPlugins(
 		State& state,
@@ -205,8 +205,8 @@ namespace Explore {
 	 *	- graph doesn't have cycles.
 	 *
 	 */
-	std::vector<Plugin> SortDependencyGraph(State& state, DependencyGraph& graph);
-	std::unordered_set<Plugin*> FindDependentPlugins(State& state, DependencyGraph& graph, Vertex& vertex);
+	OrderedPlugins SortDependencyGraph(State& state, DependencyGraph& graph);
+	PluginNames FindDependentPlugins(State& state, DependencyGraph& graph, Vertex& vertex);
 	void FixDependencyGraphIndices(DependencyGraph& graph);
 
 	std::string_view LogLevelToString(LogLevel log_level);
@@ -259,7 +259,10 @@ namespace Explore {
 	}
 
 	template<auto Field, typename... Args>
-	inline bool InvokeAll(State& state, Args&&... args) {
+	inline bool InvokeAll(
+		State& state, DependencyGraph& graph, PluginsMap& plugins,
+		OrderedPlugins& order, Args&&... args
+	) {
 		auto& funcs_vec = state.*Field;
 
 		if (funcs_vec.empty()) {
@@ -267,40 +270,43 @@ namespace Explore {
 		}
 
 		std::unordered_set<decltype(funcs_vec[0].first)> already_called = {};
-		for (auto it = funcs_vec.begin(); it != funcs_vec.end(); it++) {
-			auto& [func, plugin_ptr] = *it;
+		for (auto it = funcs_vec.begin(); it != funcs_vec.end();) {
+			auto& [func, name] = *it;
 			already_called.insert(func);
 
 			bool succeeded = CallPlugin(
-				state, *plugin_ptr, func,
+				state, plugins[name], func,
 				std::forward<Args>(args)...
 			);
 
 			if (succeeded) {
+				++it;
 				continue;
 			}
 
-			auto [graph, map] = MakeDependencyGraph(state.plugins);
-
 			auto vertex = [&]() -> Vertex {
-				for (auto [it, end] = boost::vertices(graph); it != end; ++it) {
-					if (graph[*it] == plugin_ptr) {
+				auto [it, end] = boost::vertices(graph);
+				for (; it != end; ++it) {
+					if (graph[*it] == name) {
 						return *it;
 					}
 				}
 				return {};
 			}();
 
-			auto to_unload = FindDependentPlugins(state, graph, vertex);
-			UnloadPlugins(state, graph, map, to_unload);
+			auto unload = FindDependentPlugins(state, graph, vertex);
+			UnloadPlugins(state, graph, plugins, order, unload);
 
 			if (funcs_vec.empty()) {
 				break;
 			}
 
-			for (auto it2 = funcs_vec.begin(); it2 != funcs_vec.end(); ++it2) {
-				if (already_called.find(it2->first) != already_called.end()) {
-					it = it2;
+			for (auto new_it = funcs_vec.begin(); new_it != funcs_vec.end(); ++new_it) {
+				if (already_called.find(new_it->first) != already_called.end()) {
+					it = new_it;
+					++it;
+				} else {
+					it = funcs_vec.begin();
 				}
 			}
 		}
@@ -327,44 +333,39 @@ namespace Explore {
 	}
 
 	template<auto StateField, auto PluginField>
-	void SortExtensionPoint(State& state) {
+	void PopulateExtensionPointVector(State& state, PluginsMap& plugins) {
+		// EXAMPLE: PopulateExtensionPointVector<&State::start_frame_funcs, &Plugin::StartFrame>(state);
+		(state.*StateField).clear();
+		for (auto& [name, plugin]: plugins) {
+			(state.*StateField).push_back({ (plugin.*PluginField).first, name });
+		}
+	}
+
+	template<auto StateField, auto PluginField>
+	void SortExtensionPoint(State& state, PluginsMap& plugins) {
 		// EXAMPLE: SortExtensionPoint<&State::before_step_funcs, &Plugin::BeforeStep>(state);
-		std::ranges::sort(state.*StateField, std::ranges::greater{}, [](const auto& func_pair) {
-			auto plugin = func_pair.second;
-			auto priority = (plugin->*PluginField).second;
+		std::ranges::sort(state.*StateField, std::ranges::greater{}, [&](const auto& func_pair) {
+			auto name = func_pair.second;
+			auto& plugin = plugins[name];
+			auto priority = (plugin.*PluginField).second;
 			return priority;
 		});
 	}
 
-	template<auto StateField, auto PluginField>
-	void PopulateExtensionPointVector(State& state) {
-		// EXAMPLE: PopulateExtensionPointVector<&State::start_frame_funcs, &Plugin::StartFrame>(state);
-		std::ranges::for_each(state.plugins, [&](auto& plugin) {
-			if ((plugin.*PluginField).first != nullptr) {
-				(state.*StateField).push_back({ (plugin.*PluginField).first, &plugin });
-			}
-		});
-	}
-
 	struct Visitor: boost::default_dfs_visitor {
-		// TODO: Maybe Add plugin name that failed
-		std::unordered_set<Plugin*>& mVisited;
+		PluginNames& mVisited;
 		State& mState;
 
-		Visitor(State& state, std::unordered_set<Plugin*>& visited)
+		Visitor(State& state, PluginNames& visited)
 			: mVisited(visited), mState(state) {}
 
 		void discover_vertex(Vertex vertex, const DependencyGraph& graph) const {
-			// TODO: Log that this plugin will be closed and tell who's fault is this
-			// NOTE: In the reverse graph out_edges point dependants
-			// And in_edges point dependencies. And vertex is called when
-			// one of the dependencies fails.
-
+			// TODO: Figure out how to tell what plugin failed
+			auto plugin = graph[vertex];
 			Log(mState, ERROR, std::format(
 				"Plugin '{}' will be closed, because '{}' failed",
-				"current-plugin", "last-plugin"
+				plugin, "last-plugin"
 			));
-			auto plugin = graph[vertex];
 
 			mVisited.insert(plugin);
 		}

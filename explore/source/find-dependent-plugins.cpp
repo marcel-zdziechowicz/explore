@@ -3,8 +3,8 @@
 #include "explore/explore.hpp"
 
 namespace Explore {
-	std::unordered_set<Plugin*> FindDependentPlugins(State& state, DependencyGraph& graph, Vertex& vertex) {
-		std::unordered_set<Plugin*> visited;
+	PluginNames FindDependentPlugins(State& state, DependencyGraph& graph, Vertex& vertex) {
+		PluginNames visited;
 
 		std::vector<boost::default_color_type> colors(
 			boost::num_vertices(graph)

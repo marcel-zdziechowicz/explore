@@ -53,14 +53,14 @@ int main(int argc, char** argv) {
 		}
 	}
 
-	std::unordered_map<std::string_view, Explore::Plugin> plugins_map = {};
+	Explore::PluginsMap plugins_map = {};
 	for (auto it = plugins.begin(); it != plugins.end(); ++it) {
 		plugins_map[it->name] = *it;
 	}
 
-	// NOTE: I've check this far...
 	constexpr bool visualize = true;
 	auto [graph, map] = Explore::MakeDependencyGraph(state, plugins_map);
+	Explore::OrderedPlugins order = {};
 	{
 		if constexpr (visualize) {
 			std::ofstream file("original_plugins.dot");
@@ -68,8 +68,13 @@ int main(int argc, char** argv) {
 			std::system("dot -Tsvg original_plugins.dot -o original_plugins.svg");
 		}
 
+		order.clear();
+		for (const auto& plugin: plugins) {
+			order.push_back(plugin.name);
+		}
+
 		auto plugins_to_unload = Explore::FindPluginsWithMissingDependencies(state, plugins_map, graph);
-		Explore::UnloadPlugins(state, graph, map, plugins_map, plugins_to_unload);
+		Explore::UnloadPlugins(state, graph, plugins_map, order, plugins_to_unload);
 
 		if constexpr (visualize) {
 			std::ofstream file("no_missing_plugins.dot");
@@ -77,12 +82,17 @@ int main(int argc, char** argv) {
 			std::system("dot -Tsvg no_missing_plugins.dot -o no_missing_plugins.svg");
 		}
 	}
-	
+
 	{
-		auto [graph, map] = Explore::MakeDependencyGraph(state.plugins);
 		auto plugins_to_unload = Explore::FindPluginsWithCycles(state, graph);
-		UnloadPlugins(state, graph, map, plugins_to_unload);
-		state.plugins = Explore::SortDependencyGraph(state, graph);
+
+		order.clear();
+		for (const auto& plugin: plugins) {
+			order.push_back(plugin.name);
+		}
+
+		Explore::UnloadPlugins(state, graph, plugins_map, order, plugins_to_unload);
+		order = Explore::SortDependencyGraph(state, graph);
 
 		if constexpr (visualize) {
 			std::ofstream file("no_cycles.dot");
@@ -92,9 +102,7 @@ int main(int argc, char** argv) {
 	}
 
 	{
-		auto [graph, map] = Explore::MakeDependencyGraph(state.plugins);
-		state.plugins = Explore::SortDependencyGraph(state, graph);
-		Explore::InitializePlugins(state, graph, map, state.plugins);
+		Explore::InitializePlugins(state, graph, order, plugins_map);
 		
 		if constexpr (visualize) {
 			std::ofstream file("initialized_plugins.dot");
@@ -106,15 +114,23 @@ int main(int argc, char** argv) {
 	using Explore::State;
 	using Explore::Plugin;
 
-	PopulateExtensionPointVector<&State::start_frame_funcs, &Plugin::StartFrame>(state);
-	PopulateExtensionPointVector<&State::end_frame_funcs, &Plugin::EndFrame>(state);
-	PopulateExtensionPointVector<&State::before_step_funcs, &Plugin::BeforeStep>(state);
-	PopulateExtensionPointVector<&State::after_step_funcs, &Plugin::AfterStep>(state);
+	PopulateExtensionPointVector<&State::start_frame_funcs, &Plugin::StartFrame>
+		(state, plugins_map);
+	PopulateExtensionPointVector<&State::end_frame_funcs, &Plugin::EndFrame>
+		(state, plugins_map);
+	PopulateExtensionPointVector<&State::before_step_funcs, &Plugin::BeforeStep>
+		(state, plugins_map);
+	PopulateExtensionPointVector<&State::after_step_funcs, &Plugin::AfterStep>
+		(state, plugins_map);
 
-	SortExtensionPoint<&State::start_frame_funcs, &Plugin::StartFrame>(state);
-	SortExtensionPoint<&State::end_frame_funcs, &Plugin::EndFrame>(state);
-	SortExtensionPoint<&State::before_step_funcs, &Plugin::BeforeStep>(state);
-	SortExtensionPoint<&State::after_step_funcs, &Plugin::AfterStep>(state);
+	SortExtensionPoint<&State::start_frame_funcs, &Plugin::StartFrame>
+		(state, plugins_map);
+	SortExtensionPoint<&State::end_frame_funcs, &Plugin::EndFrame>
+		(state, plugins_map);
+	SortExtensionPoint<&State::before_step_funcs, &Plugin::BeforeStep>
+		(state, plugins_map);
+	SortExtensionPoint<&State::after_step_funcs, &Plugin::AfterStep>
+		(state, plugins_map);
 
 	{
 		auto path = state.simulation_paths[0];
@@ -147,34 +163,42 @@ int main(int argc, char** argv) {
 
 	// while (state.running) {
 		Log(state, Explore::DEBUG, "=========== FIRST ITERATION ============");
-		Explore::InvokeAll<&State::start_frame_funcs>(state);
+		Explore::InvokeAll<&State::start_frame_funcs>
+			(state, graph, plugins_map, order);
 
 		if (state.active_simulation) {
-			Explore::InvokeAll<&State::before_step_funcs>(state);
+			Explore::InvokeAll<&State::before_step_funcs>
+				(state, graph, plugins_map, order);
 
 			state.active_source = state.active_simulation->name;
 			state.active_simulation->RunStep(*state.api, 1.0);
 			state.active_source = state.source;
 
-			Explore::InvokeAll<&State::after_step_funcs>(state);
+			Explore::InvokeAll<&State::after_step_funcs>
+				(state, graph, plugins_map, order);
 		}
 
-		Explore::InvokeAll<&State::end_frame_funcs>(state);
+		Explore::InvokeAll<&State::end_frame_funcs>
+			(state, graph, plugins_map, order);
 
 		Log(state, Explore::DEBUG, "=========== SECOND ITERATION ============");
-		Explore::InvokeAll<&State::start_frame_funcs>(state);
+		Explore::InvokeAll<&State::start_frame_funcs>
+			(state, graph, plugins_map, order);
 
 		if (state.active_simulation) {
-			Explore::InvokeAll<&State::before_step_funcs>(state);
+			Explore::InvokeAll<&State::before_step_funcs>
+				(state, graph, plugins_map, order);
 
 			state.active_source = state.active_simulation->name;
 			state.active_simulation->RunStep(*state.api, 1.0);
 			state.active_source = state.source;
 
-			Explore::InvokeAll<&State::after_step_funcs>(state);
+			Explore::InvokeAll<&State::after_step_funcs>
+				(state, graph, plugins_map, order);
 		}
 
-		Explore::InvokeAll<&State::end_frame_funcs>(state);
+		Explore::InvokeAll<&State::end_frame_funcs>
+			(state, graph, plugins_map, order);
 	// }
 
 	Explore::Log(state, Explore::DEBUG, "Exitted main loop. Cleaning up.");

@@ -6,19 +6,16 @@
 
 namespace Explore {
 	void UnloadPlugins(
-		State& state,
-		DependencyGraph& graph,
-		PluginsMap& plugins,
-		OrderedPlugins& order,
-		PluginNames& unload
+		State& state, DependencyGraph& graph, PluginsMap& plugins,
+		OrderedPlugins& order, PluginNames& unload
 	) {
 		RemoveFunctionsOfPlugins<&State::start_frame_funcs>(state, unload);
 		RemoveFunctionsOfPlugins<&State::end_frame_funcs>(state, unload);
 		RemoveFunctionsOfPlugins<&State::before_step_funcs>(state, unload);
 		RemoveFunctionsOfPlugins<&State::after_step_funcs>(state, unload);
 
-		// NOTE: Removing elements from `order` is unnecessary complexity
-		for (auto order_it = order.rbegin(); order_it != order.rend(); ++order_it) {
+		for (auto order_it = order.rbegin(); order_it != order.rend();) {
+			bool erased = false;
 			for (auto name_it = unload.begin(); name_it != unload.end();) {
 				if (*order_it != *name_it) {
 					++name_it;
@@ -34,56 +31,22 @@ namespace Explore {
 					boost::clear_vertex(*vertex_it, graph);
 					boost::remove_vertex(*vertex_it, graph);
 
-					auto key = std::string(name);
-					ClosePlugin(state, plugins[name]);
+					auto key = std::string(*name_it);
+					ClosePlugin(state, plugins[*name_it]);
 					plugins.erase(key);
 
-					break;
-				}
-
-				break;
-			}
-		}
-
-		for (auto it = state.plugins.rbegin(); it != state.plugins.rend();) {
-			bool erased = false;
-			for (auto& plugin: plugins) {
-				if (&(*it) != plugin) {
-					continue;
-				}
-
-				auto [begin, end] = boost::vertices(graph);
-				for (auto it2 = begin; it2 != end; it2++) {
-					if (graph[*it2] != plugin) {
-						continue;
-					}
-
-					boost::clear_vertex(*it2, graph);
-					boost::remove_vertex(*it2, graph);
-
-					// TODO: Instead of holding pointers to plugins in the graph
-					// vertices keep plugin names and carefully manage the dependency map.
-
-					if (plugin != nullptr) {
-						auto name = std::string(plugin->name);
-						map.erase(name);
-						ClosePlugin(state, *plugin);
-					}
-
-					// TODO: Switch to normal iterator based for-loop
-					// for `plugins` and `plugins.erase(plugin);`
-
-					auto next = state.plugins.erase(std::next(it).base());
-					it = std::make_reverse_iterator(next);
+					auto next = order.erase(std::next(order_it).base());
+					order_it = std::make_reverse_iterator(next);
 					erased = true;
+
 					break;
 				}
 
 				break;
 			}
-			
+
 			if (erased == false) {
-				it++;
+				++order_it;
 			}
 		}
 
